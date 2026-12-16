@@ -1,0 +1,29 @@
+import { DatabaseSync } from 'node:sqlite'
+
+export function openSQLite(path) {
+  const db = new DatabaseSync(path)
+  try {
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 1000; PRAGMA synchronous = FULL;')
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+export function inWriteTransaction(db, write) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = write()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+export function isSQLiteBusy(error) {
+  const primaryCode = error.errcode & 0xff
+  return error.code === 'ERR_SQLITE_ERROR' && (primaryCode === 5 || primaryCode === 6)
+}

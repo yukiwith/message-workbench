@@ -1,0 +1,22 @@
+{
+  "name": "message-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server/start.mjs",
+    "workbench": "node server/cli.mjs",
+    "build": "vite build",
+    "demo": "node scripts/demo.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.4"
+  }
+}

@@ -1,0 +1,114 @@
+import { workspacePermissions } from './permissions.mjs'
+import { ApiError } from './problem.mjs'
+import { registerConversationRoutes } from './conversation-routes.mjs'
+import { registerInboxRoutes } from './inbox-routes.mjs'
+import { workspace, positiveVersion, text, choice, object, params, pageQuery } from './route-schemas.mjs'
+
+const prefix = '/api/v1'
+const noQuery = object({})
+
+function readyAccess(getAccess) {
+  const access = getAccess()
+  if (!access) throw new ApiError(503, 'MAINTENANCE', '请在启动终端检查本机数据库状态。', { retryable: true })
+  return access
+}
+
+function sessionView({ user, csrfToken, expiresAt }) {
+  return { user, csrfToken, expiresAt }
+}
+
+export function registerAccessRoutes(app, getAccess) {
+  function route(method, path, schema, handler, anonymous = false) {
+    app.route({
+      method,
+      url: prefix + path,
+      schema: { querystring: noQuery, ...schema },
+      onRequest: async request => {
+        readyAccess(getAccess)
+        if (schema.body && request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+          throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', '请求须使用 application/json。')
+        }
+        if (!schema.body && (Number(request.headers['content-length']) > 0 || request.headers['transfer-encoding'])) {
+          throw new ApiError(422, 'INVALID_INPUT', '此接口无需请求体。')
+        }
+      },
+      handler(request, reply) {
+        const access = readyAccess(getAccess)
+        const session = anonymous ? null : access.sessions.authenticate(request.headers.cookie, {
+          csrfRequired: method !== 'GET',
+          csrfToken: request.headers['x-workbench-csrf'],
+        })
+        return handler(access, session, request, reply)
+      },
+    })
+  }
+
+  route('POST', '/session', {
+    body: object({ username: text(3, 64), password: text(1, 128) }, ['username', 'password']),
+  }, async ({ sessions }, _session, request, reply) => {
+    const { view, setCookie } = await sessions.login({ ...request.body, cookie: request.headers.cookie })
+    return reply.header('Set-Cookie', setCookie).send(view)
+  }, true)
+
+  route('GET', '/session', {}, (_access, session) => sessionView(session))
+  route('DELETE', '/session', {}, ({ sessions }, session, _request, reply) => {
+    return reply.header('Set-Cookie', sessions.logout(session)).code(204).send()
+  })
+
+  route('GET', '/workspaces', { querystring: pageQuery }, ({ workspaces }, { user }, request) => {
+    return workspaces.list(user.id, request.query)
+  })
+  route('POST', '/workspaces', { body: object({ name: text(1, 40), timeZone: text(1, 128) }, ['name']) },
+    ({ workspaces }, { user }, request, reply) => {
+      const { view, replayed } = workspaces.create(user.id, request.headers['idempotency-key'], request.body)
+      return reply.code(replayed ? 200 : 201).send(view)
+    })
+  route('GET', workspace, { params: params('workspaceId') }, ({ workspaces }, { user }, request) => {
+    return workspaces.get(user.id, request.params.workspaceId)
+  })
+  route('PATCH', workspace, {
+    params: params('workspaceId'),
+    body: {
+      ...object({ expectedVersion: positiveVersion, name: text(1, 40), timeZone: text(1, 128) }, ['expectedVersion']),
+      minProperties: 2,
+    },
+  }, ({ workspaces }, { user }, request) => workspaces.change(user.id, request.params.workspaceId, request.body))
+
+  route('GET', `${workspace}/members`, { params: params('workspaceId'), querystring: pageQuery },
+    ({ workspaces }, { user }, request) => workspaces.listMembers(user.id, request.params.workspaceId, request.query))
+  route('PUT', `${workspace}/members/:userId`, {
+    params: params('workspaceId', 'userId'),
+    body: object({
+      expectedVersion: { anyOf: [positiveVersion, { type: 'null' }] },
+      role: choice('admin', 'member'),
+      status: choice('active', 'disabled'),
+      permissions: { type: 'array', uniqueItems: true, maxItems: workspacePermissions.length, items: choice(...workspacePermissions) },
+    }, ['expectedVersion', 'role', 'status', 'permissions']),
+  }, ({ workspaces }, { user }, request, reply) => {
+    const { workspaceId, userId } = request.params
+    const { view, created } = workspaces.putMember(user.id, workspaceId, userId, request.body)
+    return reply.code(created ? 201 : 200).send(view)
+  })
+
+  route('GET', `${workspace}/connections`, { params: params('workspaceId'), querystring: pageQuery },
+    ({ connections }, { user }, request) => connections.list(user.id, request.params.workspaceId, request.query))
+  route('POST', `${workspace}/connections`, {
+    params: params('workspaceId'),
+    body: object({ channel: choice('wecom', 'wechat'), label: text(1, 40) }, ['channel', 'label']),
+  }, ({ connections }, { user }, request, reply) => {
+    const { workspaceId } = request.params
+    const { view, replayed } = connections.create(user.id, workspaceId, request.headers['idempotency-key'], request.body)
+    return reply.code(replayed ? 200 : 201).send(view)
+  })
+  route('PATCH', `${workspace}/connections/:connectionId`, {
+    params: params('workspaceId', 'connectionId'),
+    body: object({ expectedVersion: positiveVersion, action: choice('enable', 'disable', 'revoke') }, ['expectedVersion', 'action']),
+  }, ({ connections }, { user }, request, reply) => {
+    const { workspaceId, connectionId } = request.params
+    const { view, statusCode } = connections.change(user.id, workspaceId, connectionId, request.body)
+    return reply.code(statusCode).send(view)
+  })
+
+  registerConversationRoutes(route)
+  registerInboxRoutes(route)
+}

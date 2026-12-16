@@ -1,0 +1,120 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync } from 'node:fs'
+import { join } from 'node:path'
+import { backup, DatabaseSync } from 'node:sqlite'
+import { inWriteTransaction } from './sqlite.mjs'
+
+export const schemaMigrations = Object.freeze([
+  Object.freeze({
+    version: 1,
+    name: 'initial',
+    sql: readFileSync(new URL('./migrations/001-initial.sql', import.meta.url), 'utf8'),
+  }),
+  Object.freeze({
+    version: 2,
+    name: 'local-access',
+    sql: readFileSync(new URL('./migrations/002-local-access.sql', import.meta.url), 'utf8'),
+  }),
+  Object.freeze({
+    version: 3,
+    name: 'web-inbox',
+    sql: readFileSync(new URL('./migrations/003-web-inbox.sql', import.meta.url), 'utf8'),
+  }),
+  Object.freeze({
+    version: 4,
+    name: 'item-workflows',
+    sql: readFileSync(new URL('./migrations/004-item-workflows.sql', import.meta.url), 'utf8'),
+  }),
+])
+
+export class MaintenanceError extends Error {}
+
+function assertIntegrity(db) {
+  if (db.prepare('PRAGMA integrity_check(1)').get().integrity_check !== 'ok'
+      || db.prepare('PRAGMA foreign_key_check').get()) {
+    throw new MaintenanceError('SQLite 完整性或外键校验失败。')
+  }
+}
+
+function appliedMigrations(db) {
+  const tables = db.prepare("SELECT name, type FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").all()
+  if (tables.some(({ name, type }) => name === 'schema_migrations' && type === 'table')) {
+    const rows = db.prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version').all()
+    if (rows.length > 0) return rows
+  } else if (tables.length === 0 && db.prepare('PRAGMA user_version').get().user_version === 0) {
+    return []
+  }
+  throw new MaintenanceError('无法识别数据库版本。请保留原库并使用独立的数据目录启动。')
+}
+
+async function snapshotBeforeUpgrade(db, backupsDir, version) {
+  mkdirSync(backupsDir, { recursive: true })
+  const directory = mkdtempSync(join(backupsDir, `schema-v${version}-`))
+  const pending = join(directory, 'workbench.sqlite.partial')
+  const destination = join(directory, 'workbench.sqlite')
+  await backup(db, pending)
+  const snapshot = new DatabaseSync(pending, { readOnly: true })
+  try {
+    assertIntegrity(snapshot)
+  } finally {
+    snapshot.close()
+  }
+  renameSync(pending, destination)
+  return destination
+}
+
+// Call while holding the instance's writer lock and before opening business routes.
+export async function migrateDatabase(db, { backupsDir, migrations = schemaMigrations }) {
+  let snapshotPath
+  let pendingVersion
+  try {
+    const plan = migrations.map(({ version, name, sql, verify }, index) => {
+      if (version !== index + 1) throw new MaintenanceError('数据库迁移版本必须从 1 开始连续编号。')
+      const canonicalSql = sql.replaceAll('\r\n', '\n')
+      const checksum = createHash('sha256').update(canonicalSql).digest('hex')
+      return { version, name, sql: canonicalSql, verify, checksum }
+    })
+    const applied = appliedMigrations(db)
+    for (const [index, record] of applied.entries()) {
+      const step = plan[index]
+      if (!step || step.version !== record.version || step.name !== record.name || step.checksum !== record.checksum) {
+        throw new MaintenanceError(`数据库迁移版本或校验值不匹配（v${record.version}）。`)
+      }
+    }
+
+    const pending = plan.slice(applied.length)
+    if (applied.length > 0 && pending.length > 0) {
+      snapshotPath = await snapshotBeforeUpgrade(db, backupsDir, applied.at(-1).version)
+    }
+
+    if (db.prepare('PRAGMA journal_mode = WAL').get().journal_mode !== 'wal') {
+      throw new MaintenanceError('无法为本地数据库启用 WAL。')
+    }
+    for (const step of pending) {
+      pendingVersion = step.version
+      inWriteTransaction(db, () => {
+        if (step.version === 1) {
+          db.exec(`
+            CREATE TABLE schema_migrations (
+              version INTEGER PRIMARY KEY CHECK (version > 0),
+              name TEXT NOT NULL,
+              checksum TEXT NOT NULL CHECK (length(checksum) = 64),
+              applied_at INTEGER NOT NULL
+            ) STRICT;
+          `)
+        }
+        db.exec(step.sql)
+        step.verify?.(db)
+        assertIntegrity(db)
+        db.prepare('INSERT INTO schema_migrations VALUES (?, ?, ?, ?)')
+          .run(step.version, step.name, step.checksum, Date.now())
+      })
+    }
+    return plan.length
+  } catch (error) {
+    if (error instanceof MaintenanceError && pendingVersion === undefined) throw error
+    const stage = pendingVersion === undefined ? '无法检查数据库版本或创建升级快照。' : `数据库迁移 v${pendingVersion} 失败。`
+    const detail = snapshotPath ? ` 升级前快照位于 ${snapshotPath}` : ''
+    throw new MaintenanceError(`${stage}${detail}`, { cause: error })
+  }
+}

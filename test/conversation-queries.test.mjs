@@ -1,0 +1,699 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import Fastify from 'fastify'
+import test from 'node:test'
+import { registerAccessRoutes } from '../server/access/routes.mjs'
+import { createAccessServices } from '../server/access/index.mjs'
+import { hashPassword } from '../server/access/password.mjs'
+import { workspacePermissions } from '../server/access/permissions.mjs'
+import { initializeInstance } from '../server/storage/initialize.mjs'
+import { migrateDatabase } from '../server/storage/migrate.mjs'
+import { openSQLite } from '../server/storage/sqlite.mjs'
+
+const password = 'conversation-query-test-password'
+const now = Date.parse('2026-12-16T04:00:00.000Z')
+const todayDue = '2026-12-16T04:30:00.000Z'
+const tomorrowDue = '2026-12-17T01:00:00.000Z'
+const verifiedCapabilities = Object.freeze({
+  intake: 'available',
+  query: 'conditional',
+  reply: 'available',
+  group: 'available',
+  media: 'unavailable',
+  proactive: 'unavailable',
+})
+
+async function openConversationFixture(t) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-query-'))
+  const db = openSQLite(path.join(directory, 'workbench.sqlite'))
+  await migrateDatabase(db, { backupsDir: path.join(directory, 'backups') })
+  const owner = initializeInstance(db, {
+    username: 'query-owner',
+    passwordHash: hashPassword(password),
+    workspaceName: '查询测试工作区 A',
+  })
+  const access = createAccessServices(db, { now: () => now })
+  const app = Fastify({
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+  })
+  registerAccessRoutes(app, () => access)
+  await app.ready()
+
+  t.after(async () => {
+    await app.close()
+    if (db.isOpen) db.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+
+  async function login(username) {
+    const result = await access.sessions.login({ username, password })
+    return {
+      cookie: result.setCookie.split(';', 1)[0],
+      csrfToken: result.view.csrfToken,
+      userId: result.view.user.id,
+    }
+  }
+
+  async function request(session, method, url, body) {
+    const headers = { cookie: session.cookie }
+    if (method !== 'GET') {
+      headers['content-type'] = 'application/json'
+      headers['x-workbench-csrf'] = session.csrfToken
+    }
+    const response = await app.inject({
+      method,
+      url,
+      headers,
+      ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+    })
+    return {
+      status: response.statusCode,
+      body: response.body ? response.json() : null,
+      text: response.body,
+    }
+  }
+
+  function createMember(workspaceId, username, permissions = []) {
+    const userId = randomUUID()
+    db.prepare('INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)')
+      .run(userId, username, hashPassword(password), Date.now())
+    access.workspaces.putMember(owner.userId, workspaceId, userId, {
+      expectedVersion: null,
+      role: 'member',
+      status: 'active',
+      permissions,
+    })
+    return userId
+  }
+
+  function createConnection(workspaceId, {
+    channel = 'wecom',
+    label = `查询连接 ${randomUUID().slice(0, 8)}`,
+    providerAccountId = `provider-account-${randomUUID()}`,
+    conversationRefs = [],
+    senderRefs = [],
+    capabilities = verifiedCapabilities,
+  } = {}) {
+    const pending = access.connections.create(owner.userId, workspaceId, randomUUID(), { channel, label }).view
+    const bound = access.connections.recordVerifiedBinding(pending.id, {
+      authorizationVersion: pending.authorizationVersion,
+      providerAccountId,
+      capabilities,
+      conversations: conversationRefs.map(reference => ({
+        displayName: reference.displayName ?? reference.providerConversationId,
+        type: reference.type,
+        providerConversationId: reference.providerConversationId,
+        verifiedAt: new Date(now).toISOString(),
+      })),
+      senders: senderRefs.map(reference => ({
+        displayName: reference.displayName ?? reference.providerSenderId,
+        providerSenderId: reference.providerSenderId,
+        verifiedAt: new Date(now).toISOString(),
+      })),
+    })
+
+    // Route enablement remains behind the real M1 capability gate.
+    // Queries use an explicit verified-state fixture for this synthetic service test.
+    db.prepare("UPDATE connections SET status = 'enabled' WHERE id = ? AND workspace_id = ?")
+      .run(pending.id, workspaceId)
+
+    return {
+      id: pending.id,
+      workspaceId,
+      providerAccountId,
+      channel,
+      authorizationVersion: bound.authorizationVersion,
+      conversation(providerConversationId) {
+        const row = db.prepare(`
+          SELECT id, version FROM conversation_access
+          WHERE workspace_id = ? AND connection_id = ? AND provider_conversation_id = ?
+        `).get(workspaceId, pending.id, providerConversationId)
+        assert.ok(row, `missing fixture conversation ${providerConversationId}`)
+        return row
+      },
+      sender(providerSenderId) {
+        const row = db.prepare(`
+          SELECT sender_ref, version FROM sender_mappings
+          WHERE workspace_id = ? AND connection_id = ? AND provider_sender_id = ?
+        `).get(workspaceId, pending.id, providerSenderId)
+        assert.ok(row, `missing fixture sender ${providerSenderId}`)
+        return row
+      },
+    }
+  }
+
+  async function addItem(userId, workspaceId, {
+    kind,
+    title,
+    action,
+    dueAt = null,
+    startAt = null,
+    endAt = null,
+    summary = null,
+    visibility = 'private',
+  }) {
+    const receipt = access.messages.submit(userId, workspaceId, randomUUID(), {
+      text: `原文：${title}`,
+      occurredAt: new Date(now).toISOString(),
+    })
+    const before = access.messages.get(userId, workspaceId, receipt.messageId)
+    const item = {
+      kind,
+      title,
+      ...(kind === 'todo' ? { action, assignee: null, dueAt } : {}),
+      ...(kind === 'schedule' ? { startAt, endAt, ...(summary ? { summary } : {}) } : {}),
+      ...(kind === 'notification' ? { summary, priority: null } : {}),
+    }
+    const reviewed = access.items.review(userId, workspaceId, receipt.messageId, randomUUID(), {
+      decision: 'manual',
+      expectedVersion: before.version,
+      expectedItemVersion: null,
+      item,
+    }).view
+
+    let message = access.messages.get(userId, workspaceId, receipt.messageId)
+    if (visibility === 'workspace') {
+      message = access.messages.changeVisibility(userId, workspaceId, receipt.messageId, {
+        expectedVersion: message.version,
+        visibility,
+      })
+    }
+    return { ...reviewed, messageId: receipt.messageId, messageVersion: message.version }
+  }
+
+  return {
+    app,
+    db,
+    owner,
+    access,
+    request,
+    login,
+    createMember,
+    createConnection,
+    addItem,
+    async createWorkspace(name) {
+      const { view } = access.workspaces.create(owner.userId, randomUUID(), {
+        name,
+        timeZone: 'Asia/Shanghai',
+      })
+      return view
+    },
+  }
+}
+
+function conversationEvent(connection, {
+  providerConversationId = 'direct-a',
+  providerSenderId = 'sender-a',
+  conversationType = 'direct',
+  mentionsBot = false,
+  authorizationVersion = connection.authorizationVersion,
+  text = '今天待办',
+} = {}) {
+  return {
+    connectionId: connection.id,
+    authorizationVersion,
+    providerAccountId: connection.providerAccountId,
+    providerConversationId,
+    providerSenderId,
+    conversationType,
+    mentionsBot,
+    text,
+  }
+}
+
+function conversationPath(workspaceId, connectionId, conversationId) {
+  return `/api/v1/workspaces/${workspaceId}/connections/${connectionId}/conversations/${conversationId}`
+}
+
+function disclosurePath(workspaceId, itemId, conversationId) {
+  return `/api/v1/workspaces/${workspaceId}/items/${itemId}/disclosures/${conversationId}`
+}
+
+async function configureConversation(fixture, connection, session, conversationId, flags) {
+  const url = conversationPath(connection.workspaceId, connection.id, conversationId)
+  const current = fixture.access.conversations.listConversations(
+    fixture.owner.userId, connection.workspaceId, connection.id, {},
+  ).items.find(item => item.id === conversationId)
+  return fixture.request(session, 'PUT', url, { expectedVersion: current.version, ...flags })
+}
+
+test('会话查询只接受精确命令，并按连接版本、成员和工作区范围读取今日待办', async t => {
+  const fixture = await openConversationFixture(t)
+  const { access, owner, db } = fixture
+  const workspaceA = owner.workspaceId
+  const memberA = fixture.createMember(workspaceA, 'query-member-a')
+  const memberASession = await fixture.login('query-member-a')
+  const ownerSession = await fixture.login('query-owner')
+  const connectionA = fixture.createConnection(workspaceA, {
+    conversationRefs: [
+      { providerConversationId: 'direct-a', type: 'direct' },
+      { providerConversationId: 'group-a', type: 'group' },
+    ],
+    senderRefs: [{ providerSenderId: 'sender-a' }],
+  })
+  const directA = connectionA.conversation('direct-a')
+  const senderA = connectionA.sender('sender-a')
+
+  const deniedList = await fixture.request(
+    memberASession,
+    'GET',
+    `/api/v1/workspaces/${workspaceA}/connections/${connectionA.id}/conversations`,
+  )
+  assert.equal(deniedList.status, 403)
+
+  const listed = await fixture.request(
+    ownerSession,
+    'GET',
+    `/api/v1/workspaces/${workspaceA}/connections/${connectionA.id}/conversations`,
+  )
+  assert.equal(listed.status, 200, listed.text)
+  assert.equal(listed.body.items.some(item => Object.hasOwn(item, 'providerConversationId')), false)
+  assert.ok(listed.body.items.some(item => item.id === directA.id))
+
+  const invalidQueryGrant = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceA, connectionA.id, directA.id),
+    { expectedVersion: directA.version, allowIntake: true, allowQuery: true, allowReply: false },
+  )
+  assert.equal(invalidQueryGrant.status, 422, invalidQueryGrant.text)
+
+  const allowed = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceA, connectionA.id, directA.id),
+    { expectedVersion: directA.version, allowIntake: true, allowQuery: true, allowReply: true },
+  )
+  assert.equal(allowed.status, 200, allowed.text)
+  assert.equal(allowed.body.version, directA.version + 1)
+  const authorizationAfterConversation = db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connectionA.id).authorization_version
+
+  const unchanged = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceA, connectionA.id, directA.id),
+    { expectedVersion: allowed.body.version, allowIntake: true, allowQuery: true, allowReply: true },
+  )
+  assert.equal(unchanged.body.version, allowed.body.version)
+  assert.equal(db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connectionA.id).authorization_version, authorizationAfterConversation)
+
+  const staleVersion = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceA, connectionA.id, directA.id),
+    { expectedVersion: directA.version, allowIntake: true, allowQuery: true, allowReply: true },
+  )
+  assert.equal(staleVersion.status, 409)
+  assert.equal(staleVersion.body.code, 'VERSION_CONFLICT')
+
+  const senderMapped = await fixture.request(
+    ownerSession,
+    'PUT',
+    `/api/v1/workspaces/${workspaceA}/connections/${connectionA.id}/senders/${senderA.sender_ref}`,
+    { expectedVersion: senderA.version, memberUserId: memberA },
+  )
+  assert.equal(senderMapped.status, 200, senderMapped.text)
+  assert.equal(senderMapped.body.memberUserId, memberA)
+
+  const staleEvent = conversationEvent(connectionA)
+  assert.equal(access.conversationQueries.resolve(staleEvent), null)
+  const currentAuthorizationVersion = db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connectionA.id).authorization_version
+  const currentEvent = conversationEvent(connectionA, { authorizationVersion: currentAuthorizationVersion })
+
+  const malformedCommands = [
+    ' 今天待办',
+    '今天待办 ',
+    '后续日程。',
+    '今天待办\n',
+    '今天待办并发给我',
+  ]
+  for (const text of malformedCommands) {
+    assert.equal(access.conversationQueries.resolve({ ...currentEvent, text }), null, `command ${JSON.stringify(text)}`)
+  }
+
+  const workspaceB = await fixture.createWorkspace('查询测试工作区 B')
+  const memberB = fixture.createMember(workspaceB.id, 'query-member-b')
+  const connectionB = fixture.createConnection(workspaceB.id, {
+    conversationRefs: [{ providerConversationId: 'direct-a', type: 'direct' }],
+    senderRefs: [{ providerSenderId: 'sender-a' }],
+  })
+  const conversationB = connectionB.conversation('direct-a')
+  const senderB = connectionB.sender('sender-a')
+  access.conversations.putConversation(owner.userId, workspaceB.id, connectionB.id, conversationB.id, {
+    expectedVersion: conversationB.version,
+    allowIntake: true,
+    allowQuery: true,
+    allowReply: true,
+  })
+  access.conversations.putSender(owner.userId, workspaceB.id, connectionB.id, senderB.sender_ref, {
+    expectedVersion: senderB.version,
+    memberUserId: memberB,
+  })
+  const authorizationB = db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connectionB.id).authorization_version
+
+  const todayItems = [
+    await fixture.addItem(memberA, workspaceA, {
+      kind: 'todo', title: 'A 今日待办一', action: '完成事项一', dueAt: todayDue,
+    }),
+    await fixture.addItem(memberA, workspaceA, {
+      kind: 'todo', title: 'A 今日待办二', action: '完成事项二', dueAt: '2026-12-16T05:00:00.000Z',
+    }),
+    await fixture.addItem(memberA, workspaceA, {
+      kind: 'todo', title: 'A 明日待办', action: '稍后处理', dueAt: tomorrowDue,
+    }),
+  ]
+  const completed = todayItems[1]
+  access.items.complete(memberA, workspaceA, completed.id, {
+    expectedVersion: completed.version,
+    state: 'done',
+  })
+  await fixture.addItem(owner.userId, workspaceA, {
+    kind: 'todo', title: 'A 所有者私有待办', action: '不可向成员展示', dueAt: todayDue,
+  })
+  await fixture.addItem(memberB, workspaceB.id, {
+    kind: 'todo', title: 'B 工作区待办', action: '仅限工作区 B', dueAt: todayDue,
+  })
+
+  const todayResult = access.conversationQueries.resolve(currentEvent)
+  assert.equal(todayResult.command, 'today')
+  assert.match(todayResult.text, /A 今日待办一/u)
+  assert.doesNotMatch(todayResult.text, /A 今日待办二|A 明日待办|所有者私有|B 工作区待办/u)
+
+  const eventB = conversationEvent(connectionB, { authorizationVersion: authorizationB })
+  const resultB = access.conversationQueries.resolve(eventB)
+  assert.match(resultB.text, /B 工作区待办/u)
+  assert.doesNotMatch(resultB.text, /A 今日待办一|所有者私有/u)
+
+})
+
+test('企微群只返回本群当前版本批准摘要，共享撤回后重新共享需再次审批', async t => {
+  const fixture = await openConversationFixture(t)
+  const { access, owner } = fixture
+  const workspaceId = owner.workspaceId
+  const memberId = fixture.createMember(workspaceId, 'query-group-member')
+  const ownerSession = await fixture.login('query-owner')
+  const connection = fixture.createConnection(workspaceId, {
+    conversationRefs: [
+      { providerConversationId: 'approved-group', type: 'group' },
+      { providerConversationId: 'other-group', type: 'group' },
+    ],
+    senderRefs: [{ providerSenderId: 'group-sender' }],
+  })
+  const group = connection.conversation('approved-group')
+  const sender = connection.sender('group-sender')
+  const groupGrant = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceId, connection.id, group.id),
+    { expectedVersion: group.version, allowIntake: true, allowQuery: true, allowReply: true },
+  )
+  assert.equal(groupGrant.status, 200, groupGrant.text)
+  const senderGrant = await fixture.request(
+    ownerSession,
+    'PUT',
+    `/api/v1/workspaces/${workspaceId}/connections/${connection.id}/senders/${sender.sender_ref}`,
+    { expectedVersion: sender.version, memberUserId: memberId },
+  )
+  assert.equal(senderGrant.status, 200, senderGrant.text)
+  const authorizationVersion = fixture.db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connection.id).authorization_version
+  const groupEvent = conversationEvent(connection, {
+    authorizationVersion,
+    providerConversationId: 'approved-group',
+    providerSenderId: 'group-sender',
+    conversationType: 'group',
+    mentionsBot: true,
+  })
+
+  const sharedItem = await fixture.addItem(owner.userId, workspaceId, {
+    kind: 'todo',
+    title: '保密项目的上线任务',
+    action: '原文中的详细操作步骤',
+    dueAt: todayDue,
+    visibility: 'workspace',
+  })
+  await fixture.addItem(owner.userId, workspaceId, {
+    kind: 'todo',
+    title: '另一条未批准任务',
+    action: '不能发送的详情',
+    dueAt: todayDue,
+    visibility: 'workspace',
+  })
+
+  const approved = await fixture.request(
+    ownerSession,
+    'PUT',
+    disclosurePath(workspaceId, sharedItem.id, group.id),
+    {
+      state: 'approved',
+      expectedVersion: null,
+      contentVersion: sharedItem.contentVersion,
+      summary: '已批准的群摘要',
+    },
+  )
+  assert.equal(sharedItem.contentVersion, 1, JSON.stringify(sharedItem))
+  assert.equal(access.items.get(owner.userId, workspaceId, sharedItem.id).contentVersion, sharedItem.contentVersion)
+  assert.equal(approved.status, 201, approved.text)
+
+  const groupResult = access.conversationQueries.resolve(groupEvent)
+  assert.equal(groupResult.command, 'today')
+  assert.equal(groupResult.text, '已批准的群摘要')
+  assert.doesNotMatch(groupResult.text, /保密项目|详细操作步骤|未批准任务/u)
+
+  assert.equal(access.conversationQueries.resolve({ ...groupEvent, mentionsBot: false }), null)
+  assert.equal(access.conversationQueries.resolve({ ...groupEvent, providerConversationId: 'other-group' }), null)
+  assert.equal(access.conversationQueries.resolve({ ...groupEvent, conversationType: 'direct' }), null)
+
+  const noIntake = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceId, connection.id, group.id),
+    { expectedVersion: groupGrant.body.version, allowIntake: false, allowQuery: true, allowReply: true },
+  )
+  assert.equal(noIntake.status, 200, noIntake.text)
+  const noIntakeAuthorization = fixture.db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connection.id).authorization_version
+  const noIntakeResult = access.conversationQueries.resolve({
+    ...groupEvent,
+    authorizationVersion: noIntakeAuthorization,
+  })
+  assert.match(noIntakeResult.text, /无法查询事项/u)
+  assert.doesNotMatch(noIntakeResult.text, /已批准的群摘要/u)
+
+  const restoredIntake = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceId, connection.id, group.id),
+    { expectedVersion: noIntake.body.version, allowIntake: true, allowQuery: true, allowReply: true },
+  )
+  assert.equal(restoredIntake.status, 200, restoredIntake.text)
+  const currentAuthorization = fixture.db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connection.id).authorization_version
+  const currentGroupEvent = { ...groupEvent, authorizationVersion: currentAuthorization }
+
+  const edited = access.items.change(owner.userId, workspaceId, sharedItem.id, {
+    expectedVersion: sharedItem.version,
+    changes: { title: '已修订的上线任务' },
+  })
+  const staleSummary = access.conversationQueries.resolve(currentGroupEvent)
+  assert.match(staleSummary.text, /当前没有可查询的安排/u)
+  assert.doesNotMatch(staleSummary.text, /已批准的群摘要/u)
+
+  const currentDisclosure = access.disclosures.list(owner.userId, workspaceId, sharedItem.id, {}).items[0]
+  assert.equal(currentDisclosure.state, 'stale')
+  const approvedAgain = await fixture.request(
+    ownerSession,
+    'PUT',
+    disclosurePath(workspaceId, sharedItem.id, group.id),
+    {
+      state: 'approved',
+      expectedVersion: currentDisclosure.version,
+      contentVersion: edited.contentVersion,
+      summary: '修订后批准的群摘要',
+    },
+  )
+  assert.equal(approvedAgain.status, 200, approvedAgain.text)
+  assert.equal(access.conversationQueries.resolve(currentGroupEvent).text, '修订后批准的群摘要')
+
+  const currentMessage = access.messages.get(owner.userId, workspaceId, sharedItem.messageId)
+  const hidden = access.messages.changeVisibility(owner.userId, workspaceId, sharedItem.messageId, {
+    expectedVersion: currentMessage.version,
+    visibility: 'private',
+  })
+  assert.equal(hidden.visibility, 'private')
+  const revokedDisclosure = access.disclosures.list(owner.userId, workspaceId, sharedItem.id, {}).items[0]
+  assert.equal(revokedDisclosure.state, 'revoked')
+  assert.match(access.conversationQueries.resolve(currentGroupEvent).text, /当前没有可查询的安排/u)
+
+  const reShared = access.messages.changeVisibility(owner.userId, workspaceId, sharedItem.messageId, {
+    expectedVersion: hidden.version,
+    visibility: 'workspace',
+  })
+  assert.equal(reShared.visibility, 'workspace')
+  assert.equal(access.disclosures.list(owner.userId, workspaceId, sharedItem.id, {}).items[0].state, 'revoked')
+  assert.match(access.conversationQueries.resolve(currentGroupEvent).text, /当前没有可查询的安排/u)
+
+  const reapproved = await fixture.request(
+    ownerSession,
+    'PUT',
+    disclosurePath(workspaceId, sharedItem.id, group.id),
+    {
+      state: 'approved',
+      expectedVersion: revokedDisclosure.version,
+      contentVersion: edited.contentVersion,
+      summary: '重新共享后再次批准',
+    },
+  )
+  assert.equal(reapproved.status, 200, reapproved.text)
+  assert.equal(access.conversationQueries.resolve(currentGroupEvent).text, '重新共享后再次批准')
+
+  const staleContentApproval = await fixture.request(
+    ownerSession,
+    'PUT',
+    disclosurePath(workspaceId, sharedItem.id, group.id),
+    {
+      state: 'approved',
+      expectedVersion: reapproved.body.version,
+      contentVersion: edited.contentVersion - 1,
+      summary: '旧内容版本',
+    },
+  )
+  assert.equal(staleContentApproval.status, 409)
+  assert.equal(staleContentApproval.body.code, 'VERSION_CONFLICT')
+
+  const otherConnection = fixture.createConnection(workspaceId, {
+    channel: 'wechat',
+    conversationRefs: [{ providerConversationId: 'wechat-direct', type: 'direct' }],
+    senderRefs: [{ providerSenderId: 'wechat-sender' }],
+  })
+  const pendingWechat = access.connections.create(owner.userId, workspaceId, randomUUID(), {
+    channel: 'wechat', label: '首次核验回滚检查',
+  }).view
+  const beforeInvalidBinding = fixture.db.prepare('SELECT status, provider_account_id FROM connections WHERE id = ?')
+    .get(pendingWechat.id)
+  assert.throws(() => access.connections.recordVerifiedBinding(pendingWechat.id, {
+    authorizationVersion: pendingWechat.authorizationVersion,
+    providerAccountId: `invalid-${randomUUID()}`,
+    capabilities: verifiedCapabilities,
+    conversations: [{
+      providerConversationId: 'wechat-group',
+      type: 'group',
+      displayName: '无效群',
+      verifiedAt: new Date(now).toISOString(),
+    }],
+  }), error => error.statusCode === 422 && error.code === 'INVALID_INPUT')
+  const afterInvalidBinding = fixture.db.prepare('SELECT status, provider_account_id FROM connections WHERE id = ?')
+    .get(pendingWechat.id)
+  assert.deepEqual(afterInvalidBinding, beforeInvalidBinding)
+  assert.equal(fixture.db.prepare('SELECT count(*) AS count FROM conversation_access WHERE connection_id = ?')
+    .get(pendingWechat.id).count, 0)
+
+  const unsupportedGroupRow = {
+    id: randomUUID(),
+    workspaceId,
+    connectionId: otherConnection.id,
+    providerConversationId: 'unverified-wechat-group',
+    providerSenderId: 'wechat-sender',
+  }
+  fixture.db.prepare(`
+    INSERT INTO conversation_access (
+      id, workspace_id, connection_id, provider_conversation_id, type,
+      label, verified_at, allow_intake, allow_query, allow_reply, version
+    ) VALUES (?, ?, ?, ?, 'group', 'fixture group', ?, 1, 1, 1, 1)
+  `).run(unsupportedGroupRow.id, workspaceId, otherConnection.id,
+    unsupportedGroupRow.providerConversationId, now)
+  const unsupportedGroup = access.conversationQueries.resolve(conversationEvent(otherConnection, {
+    authorizationVersion: otherConnection.authorizationVersion,
+    providerConversationId: unsupportedGroupRow.providerConversationId,
+    providerSenderId: unsupportedGroupRow.providerSenderId,
+    conversationType: 'group',
+    mentionsBot: true,
+  }))
+  assert.equal(unsupportedGroup, null)
+})
+
+test('future schedule query is limited to ten ordered rows', async t => {
+  const fixture = await openConversationFixture(t)
+  const workspaceId = fixture.owner.workspaceId
+  const memberId = fixture.createMember(workspaceId, 'query-upcoming-member')
+  const connection = fixture.createConnection(workspaceId, {
+    conversationRefs: [{ providerConversationId: 'upcoming-direct', type: 'direct' }],
+    senderRefs: [{ providerSenderId: 'upcoming-sender' }],
+  })
+  const conversation = connection.conversation('upcoming-direct')
+  const sender = connection.sender('upcoming-sender')
+  fixture.access.conversations.putConversation(fixture.owner.userId, workspaceId, connection.id, conversation.id, {
+    expectedVersion: conversation.version,
+    allowIntake: true,
+    allowQuery: true,
+    allowReply: true,
+  })
+  fixture.access.conversations.putSender(fixture.owner.userId, workspaceId, connection.id, sender.sender_ref, {
+    expectedVersion: sender.version,
+    memberUserId: memberId,
+  })
+  for (let index = 0; index < 12; index += 1) {
+    await fixture.addItem(memberId, workspaceId, {
+      kind: 'schedule',
+      title: `有序日程 ${String(index + 1).padStart(2, '0')}`,
+      startAt: new Date(now + (index + 1) * 60 * 60 * 1000).toISOString(),
+      endAt: null,
+    })
+  }
+
+  const authorizationVersion = fixture.db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+    .get(connection.id).authorization_version
+  const result = fixture.access.conversationQueries.resolve(conversationEvent(connection, {
+    providerConversationId: 'upcoming-direct',
+    providerSenderId: 'upcoming-sender',
+    authorizationVersion,
+    text: '后续日程',
+  }))
+  assert.equal(result.command, 'upcoming')
+  assert.equal((result.text.match(/有序日程 /gu) || []).length, 10)
+  assert.match(result.text, /有序日程 01/u)
+  assert.match(result.text, /有序日程 10/u)
+  assert.doesNotMatch(result.text, /有序日程 11|有序日程 12/u)
+})
+
+test('会话查询授权要求有效 query 与 reply capability', async t => {
+  const fixture = await openConversationFixture(t)
+  const workspaceId = fixture.owner.workspaceId
+  const ownerSession = await fixture.login('query-owner')
+  const capabilities = {
+    ...verifiedCapabilities,
+    query: 'available',
+    reply: 'unavailable',
+  }
+  const connection = fixture.createConnection(workspaceId, {
+    label: '缺少回复能力',
+    capabilities,
+    conversationRefs: [{ providerConversationId: 'no-reply-direct', type: 'direct' }],
+    senderRefs: [{ providerSenderId: 'no-reply-sender' }],
+  })
+  const conversation = connection.conversation('no-reply-direct')
+
+  const withoutReply = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceId, connection.id, conversation.id),
+    { expectedVersion: conversation.version, allowIntake: true, allowQuery: true, allowReply: false },
+  )
+  assert.equal(withoutReply.status, 422, withoutReply.text)
+
+  const unverifiedReply = await fixture.request(
+    ownerSession,
+    'PUT',
+    conversationPath(workspaceId, connection.id, conversation.id),
+    { expectedVersion: conversation.version, allowIntake: true, allowQuery: true, allowReply: true },
+  )
+  assert.equal(unverifiedReply.status, 409, unverifiedReply.text)
+  assert.equal(unverifiedReply.body.code, 'CAPABILITY_UNAVAILABLE')
+})

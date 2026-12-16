@@ -1,0 +1,1204 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { ApiProblem, createRequestKey, itemPath, messagePath, requestJson, workspacePath } from './api.js'
+import { WorkbenchBoard } from './board.jsx'
+import { CalendarPage } from './calendar.jsx'
+import { ChannelsPage } from './connections.jsx'
+import { openPrototypeDemo } from './demo.js'
+import { MessageComposer, ReviewDialog } from './dialogs.jsx'
+import { MessageInspector } from './inspector.jsx'
+import { LocalSetupPage, WorkspaceSettingsPage } from './local-settings.jsx'
+import { dateTimeLocalToIso, formatDateTimeLocal } from './time.js'
+import {
+  InboxStats, MessageQueue, PageHeading, QueueEmpty, WorkbenchFrame,
+  queueSections, settingsSections, workbenchSections,
+} from './workbench.jsx'
+import './prototype.css'
+import './styles.css'
+
+const WORKSPACE_PREFERENCE = 'message-workbench.workspace'
+const PAGE_SIZE = 20
+const emptyFilters = { q: '', source: '', state: '' }
+
+function currentWorkbenchRoute() {
+  const [candidate, encodedId] = window.location.hash.slice(1).split('/')
+  const section = workbenchSections.has(candidate) ? candidate : 'board'
+  if (!encodedId || (section !== 'board' && !queueSections.has(section))) return { section, messageId: '' }
+  try { return { section, messageId: decodeURIComponent(encodedId) } }
+  catch { return { section, messageId: '' } }
+}
+
+function writeWorkbenchRoute(section, messageId = '', replace = false) {
+  const hash = `#${section}${messageId ? `/${encodeURIComponent(messageId)}` : ''}`
+  if (window.location.hash !== hash) {
+    window.history[replace ? 'replaceState' : 'pushState'](null, '', hash)
+  }
+}
+
+function messageRowForItem(item) {
+  return {
+    id: item.messageId, title: item.title, snippet: item.snippet, source: item.source,
+    receivedAt: item.receivedAt, processingState: 'settled', itemKind: item.kind,
+    itemState: item.kind === 'todo' ? item.completionState : item.readAt ? 'read' : 'unread',
+  }
+}
+
+function emptyMessageDraft() {
+  return { key: createRequestKey(), text: '', occurredAtLocal: '' }
+}
+
+function emptyItemForm() {
+  return {
+    kind: 'todo',
+    title: '',
+    action: '',
+    dueAtLocal: '',
+    dueAtTouched: false,
+    assigneeName: '',
+    assigneeTouched: false,
+    summary: '',
+    priority: '',
+    startAtLocal: '',
+    startAtTouched: false,
+    endAtLocal: '',
+    endAtTouched: false,
+  }
+}
+
+function itemFormFromView(item, timeZone) {
+  const form = emptyItemForm()
+  if (!item) return form
+  return {
+    ...form,
+    kind: item.kind || 'todo',
+    title: item.title || '',
+    action: item.action || '',
+    dueAtLocal: formatDateTimeLocal(item.dueAt, timeZone),
+    assigneeName: item.assignee?.displayName || '',
+    summary: item.summary || '',
+    priority: item.priority || '',
+    startAtLocal: formatDateTimeLocal(item.startAt, timeZone),
+    endAtLocal: formatDateTimeLocal(item.endAt, timeZone),
+  }
+}
+
+function itemText(value, field, limit, required = true) {
+  const text = value.trim()
+  if (required && !text) throw new Error(`请填写${field}。`)
+  if ([...text].length > limit) throw new Error(`${field}不能超过 ${limit} 个字符。`)
+  return text
+}
+
+function problemMessage(error) {
+  if (error instanceof ApiProblem) {
+    if (error.code === 'LOGIN_REQUIRED') return '登录状态已失效，请重新登录。'
+    if (error.code === 'CSRF_FAILED') return '安全校验已过期，请重新登录后再试。'
+    if (error.code === 'VERSION_CONFLICT') return '内容已被其他操作更新。已重新读取当前版本，请核对后再提交。'
+    if (error.code === 'MODEL_DISABLED') return '模型整理已关闭，原文保留为待人工复核。'
+    if (error.code === 'CANDIDATE_STALE') return '待确认内容已更新，请重新打开原文核对。'
+    if (error.code === 'IDEMPOTENCY_CONFLICT') return '提交键与已有请求内容不一致。请保留当前草稿并重新开始一次提交。'
+    if (error.code === 'NOT_FOUND') return '这条内容当前不可查看，或已被移出当前工作区。'
+    return error.detail
+  }
+  return error?.message || '请求暂时无法完成，请稍后重试。'
+}
+
+function errorHasKnownNoWrite(error) {
+  return error instanceof ApiProblem
+    && (error.status < 500 || ['DB_BUSY', 'DISK_FULL', 'MAINTENANCE'].includes(error.code))
+}
+
+function isValidReceipt(receipt) {
+  return Boolean(receipt
+    && typeof receipt.messageId === 'string'
+    && receipt.messageId.trim()
+    && typeof receipt.receivedAt === 'string'
+    && !Number.isNaN(Date.parse(receipt.receivedAt))
+    && ['queued', 'extracting', 'review_required', 'settled'].includes(receipt.processingState)
+    && typeof receipt.duplicate === 'boolean')
+}
+
+function LoginPage({ busy, error, onSubmit, onRetry }) {
+  const [username, setUsername] = useState('admin')
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const submit = async event => {
+    event.preventDefault()
+    setLoading(true)
+    try {
+      await onSubmit({ username, password })
+      setPassword('')
+    } catch {
+      // The parent owns and renders the authentication error.
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (busy) {
+    return (
+      <main className="auth-page">
+        <div className="auth-card loading-card" role="status">正在连接本机工作台…</div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card" aria-labelledby="login-title">
+        <div className="auth-brand-mark" aria-hidden="true"><span /><span /><span /></div>
+        <p className="eyebrow">仅本机访问</p>
+        <h1 id="login-title">欢迎回到工作台</h1>
+        <p className="auth-description">登录后查看当前账号有权访问的工作区和原文。</p>
+        {error && (
+          <div className="inline-alert alert-error" role="alert">
+            <span>{error}</span>
+            {onRetry && <button className="text-button" type="button" onClick={onRetry}>重新连接</button>}
+          </div>
+        )}
+        <form className="auth-form" data-testid="login-form" onSubmit={submit}>
+          <label htmlFor="login-username">本机账号</label>
+          <input
+            id="login-username"
+            data-testid="login-username"
+            name="username"
+            autoComplete="username"
+            value={username}
+            onChange={event => setUsername(event.target.value)}
+            minLength={3}
+            maxLength={64}
+            required
+          />
+          <label htmlFor="login-password">口令</label>
+          <input
+            id="login-password"
+            data-testid="login-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={event => setPassword(event.target.value)}
+            required
+          />
+          <button className="primary-button auth-submit" data-testid="login-submit" type="submit" disabled={loading || !username || !password}>
+            {loading ? '正在登录…' : '登录'}
+          </button>
+        </form>
+        <details className="auth-password-help">
+          <summary>管理员口令恢复</summary>
+          <p>空数据目录首次初始化时，随机口令在交互终端显示一次。若没有保存，在启动终端按 <kbd>Ctrl+C</kbd> 停止服务，再运行下面的命令。</p>
+          <code>npm run workbench -- user reset-password --username admin</code>
+          <p>按提示输入两遍新口令，然后运行 <code>npm start</code>，用 <code>admin</code> 和新口令登录。</p>
+        </details>
+      </section>
+      <footer className="auth-footer">消息工作台 · 本机数据保存在当前电脑</footer>
+    </main>
+  )
+}
+
+function App() {
+  const [authStatus, setAuthStatus] = useState('checking')
+  const [session, setSession] = useState(null)
+  const [workspaces, setWorkspaces] = useState([])
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [authReload, setAuthReload] = useState(0)
+  const [section, setSection] = useState('board')
+  const [calendarDay, setCalendarDay] = useState('')
+  const [messages, setMessages] = useState([])
+  const [listLoading, setListLoading] = useState(false)
+  const [listError, setListError] = useState('')
+  const [filters, setFilters] = useState(emptyFilters)
+  const [searchDraft, setSearchDraft] = useState('')
+  const [overview, setOverview] = useState(null)
+  const [overviewError, setOverviewError] = useState('')
+  const [cursorStack, setCursorStack] = useState([null])
+  const [pageIndex, setPageIndex] = useState(0)
+  const [nextCursor, setNextCursor] = useState(null)
+  const [selectedMessageId, setSelectedMessageId] = useState('')
+  const [inspecting, setInspecting] = useState(false)
+  const [detail, setDetail] = useState(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const [detailReload, setDetailReload] = useState(0)
+  const [listReload, setListReload] = useState(0)
+  const [composeOpen, setComposeOpen] = useState(false)
+  const [messageDraft, setMessageDraft] = useState(emptyMessageDraft)
+  const [receiptAttempts, setReceiptAttempts] = useState([])
+  const [activeReceiptId, setActiveReceiptId] = useState('')
+  const [receiptError, setReceiptError] = useState('')
+  const [receiptBusy, setReceiptBusy] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [reviewForm, setReviewForm] = useState(emptyItemForm)
+  const [reviewAttempt, setReviewAttempt] = useState(null)
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const [reviewError, setReviewError] = useState('')
+  const [reviewNotice, setReviewNotice] = useState('')
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const scopeRef = useRef({ generation: 0, workspaceId: '' })
+  const selectedMessageRef = useRef('')
+  const extractionAttemptRef = useRef(null)
+  const listRequestRef = useRef(0)
+  const detailRequestRef = useRef(0)
+
+  const workspace = workspaces.find(item => item.id === workspaceId) || null
+  const timeZone = workspace?.timeZone || 'Asia/Shanghai'
+  const permissions = Array.isArray(workspace?.permissions) ? workspace.permissions : []
+  const canReview = Boolean((session?.user?.id && detail?.ownerUserId === session.user.id) || permissions.includes('items:review'))
+  const canProcess = Boolean((session?.user?.id && detail?.ownerUserId === session.user.id) || permissions.includes('items:process'))
+  const activeReceipt = receiptAttempts.find(attempt => attempt.key === activeReceiptId) || null
+  const currentCursor = cursorStack[pageIndex] || null
+
+  const chooseMessage = useCallback(messageId => {
+    selectedMessageRef.current = messageId
+    setSelectedMessageId(messageId)
+    if (!messageId) setInspecting(false)
+    setReviewOpen(false)
+    setReviewAttempt(null)
+    setReviewError('')
+    setReviewNotice('')
+    setReviewBusy(false)
+    setActionBusy(false)
+    setActionError('')
+  }, [])
+
+  const isCurrentMessage = useCallback((messageId, expectedWorkspaceId, expectedGeneration) => (
+    selectedMessageRef.current === messageId
+      && scopeRef.current.workspaceId === expectedWorkspaceId
+      && scopeRef.current.generation === expectedGeneration
+  ), [])
+
+  const clearWorkspaceData = useCallback((nextSection = 'board', messageId = '') => {
+    setMessages([])
+    setListError('')
+    setOverview(null)
+    setOverviewError('')
+    chooseMessage(messageId)
+    setInspecting(Boolean(messageId))
+    setDetail(null)
+    setDetailError('')
+    setListReload(value => value + 1)
+    setComposeOpen(false)
+    setMessageDraft(emptyMessageDraft())
+    setReceiptAttempts([])
+    setActiveReceiptId('')
+    setReceiptError('')
+    setReceiptBusy(false)
+    setFilters(emptyFilters)
+    setSearchDraft('')
+    setCursorStack([null])
+    setPageIndex(0)
+    setNextCursor(null)
+    setSection(nextSection)
+    setCalendarDay('')
+  }, [chooseMessage])
+
+  const fetchWorkspaces = useCallback(async () => {
+    const all = []
+    let cursor = null
+    do {
+      const query = new URLSearchParams({ limit: '100' })
+      if (cursor) query.set('cursor', cursor)
+      const { data } = await requestJson(`/api/v1/workspaces?${query.toString()}`)
+      all.push(...(data?.items || []))
+      cursor = data?.nextCursor || null
+    } while (cursor)
+    return all
+  }, [])
+
+  const activateSession = useCallback(async currentSession => {
+    const available = await fetchWorkspaces()
+    let preferred = ''
+    try { preferred = window.localStorage.getItem(WORKSPACE_PREFERENCE) || '' } catch { preferred = '' }
+    const selected = available.find(item => item.id === preferred)?.id || available[0]?.id || ''
+    scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: selected }
+    setSession(currentSession)
+    setWorkspaces(available)
+    setWorkspaceId(selected)
+    setAuthStatus('signedIn')
+    setAuthError('')
+    const route = currentWorkbenchRoute()
+    clearWorkspaceData(route.section, route.messageId)
+    writeWorkbenchRoute(route.section, route.messageId, true)
+    if (selected) {
+      try { window.localStorage.setItem(WORKSPACE_PREFERENCE, selected) } catch { /* UI preference is optional */ }
+    }
+  }, [clearWorkspaceData, fetchWorkspaces])
+
+  useEffect(() => {
+    let active = true
+    setAuthStatus('checking')
+    requestJson('/api/v1/session').then(async ({ data }) => {
+      if (!active) return
+      await activateSession(data)
+    }).catch(error => {
+      if (!active) return
+      if (error instanceof ApiProblem && error.status === 401) {
+        setSession(null)
+        setWorkspaces([])
+        setWorkspaceId('')
+        setAuthStatus('signedOut')
+        setAuthError('')
+      } else {
+        setAuthStatus('unavailable')
+        setAuthError(problemMessage(error))
+      }
+    })
+    return () => { active = false }
+  }, [activateSession, authReload])
+
+  const signIn = useCallback(async credentials => {
+    setAuthError('')
+    try {
+      const { data } = await requestJson('/api/v1/session', { method: 'POST', body: credentials })
+      await activateSession(data)
+    } catch (error) {
+      if (error instanceof ApiProblem && error.status === 401) {
+        setAuthError('账号或口令无效，请核对后重试。')
+      } else {
+        setAuthError(problemMessage(error))
+      }
+      throw error
+    }
+  }, [activateSession])
+
+  const logout = useCallback(async () => {
+    const currentSession = session
+    const finishLogout = () => {
+      scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: '' }
+      clearWorkspaceData()
+      writeWorkbenchRoute('board', '', true)
+      setSession(null)
+      setWorkspaces([])
+      setWorkspaceId('')
+      setAuthStatus('signedOut')
+      setAuthError('')
+    }
+    try {
+      await requestJson('/api/v1/session', { method: 'DELETE', csrfToken: currentSession?.csrfToken })
+      finishLogout()
+    } catch (error) {
+      if (error instanceof ApiProblem && error.status === 401) finishLogout()
+      else setAuthError(`退出结果未确认。${problemMessage(error)}`)
+    }
+  }, [clearWorkspaceData, session])
+
+  const switchWorkspace = event => {
+    const nextId = event.target.value
+    if (!nextId || nextId === workspaceId) return
+    scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: nextId }
+    setWorkspaceId(nextId)
+    try { window.localStorage.setItem(WORKSPACE_PREFERENCE, nextId) } catch { /* UI preference is optional */ }
+    const nextSection = section === 'board' || settingsSections.has(section) ? section : 'inbox'
+    clearWorkspaceData(nextSection)
+    writeWorkbenchRoute(nextSection, '', true)
+  }
+
+  useEffect(() => {
+    if (authStatus !== 'signedIn' || !workspaceId || !queueSections.has(section)) return undefined
+    const controller = new AbortController()
+    const scope = { ...scopeRef.current }
+    const requestNumber = ++listRequestRef.current
+    const query = new URLSearchParams({ limit: String(PAGE_SIZE) })
+    if (currentCursor) query.set('cursor', currentCursor)
+    if (filters.q) query.set('q', filters.q)
+    if (filters.source) query.set('source', filters.source)
+    const stateFilter = section === 'review' ? 'review_required' : filters.state
+    if (stateFilter) query.set('state', stateFilter)
+    const itemKind = section === 'todos' ? 'todo' : section === 'notices' ? 'notification' : null
+    if (itemKind) query.set('kind', itemKind)
+
+    setListLoading(true)
+    setListError('')
+    setNextCursor(null)
+    const resource = itemKind ? '/items' : '/messages'
+    requestJson(`${workspacePath(workspaceId, resource)}?${query.toString()}`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted
+            || requestNumber !== listRequestRef.current
+            || scopeRef.current.generation !== scope.generation
+            || scopeRef.current.workspaceId !== workspaceId) return
+        const items = Array.isArray(data?.items) ? data.items : []
+        setMessages(itemKind ? items.map(messageRowForItem) : items)
+        setNextCursor(data?.nextCursor || null)
+        if (!selectedMessageRef.current && items.length > 0) chooseMessage(items[0].id)
+      })
+      .catch(error => {
+        if (controller.signal.aborted || error?.name === 'AbortError') return
+        if (requestNumber !== listRequestRef.current
+            || scopeRef.current.generation !== scope.generation
+            || scopeRef.current.workspaceId !== workspaceId) return
+        setListError(problemMessage(error))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted
+            && requestNumber === listRequestRef.current
+            && scopeRef.current.generation === scope.generation) setListLoading(false)
+      })
+    return () => controller.abort()
+  }, [authStatus, workspaceId, section, filters, currentCursor, listReload, chooseMessage])
+
+  useEffect(() => {
+    if (authStatus !== 'signedIn' || !workspaceId) return undefined
+    const controller = new AbortController()
+    const scope = { ...scopeRef.current }
+    setOverviewError('')
+    requestJson(workspacePath(workspaceId, '/inbox-overview'), { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted && scopeRef.current.generation === scope.generation) setOverview(data)
+      })
+      .catch(error => {
+        if (!controller.signal.aborted && scopeRef.current.generation === scope.generation) {
+          setOverview(null)
+          setOverviewError(problemMessage(error))
+        }
+      })
+    return () => controller.abort()
+  }, [authStatus, workspaceId, listReload])
+
+  useEffect(() => {
+    if (authStatus !== 'signedIn' || !workspaceId || !selectedMessageId) {
+      setDetail(null)
+      setDetailLoading(false)
+      setDetailError('')
+      return undefined
+    }
+    const controller = new AbortController()
+    const scope = { ...scopeRef.current }
+    const requestNumber = ++detailRequestRef.current
+    setDetail(previous => previous?.id === selectedMessageId ? previous : null)
+    setDetailLoading(true)
+    setDetailError('')
+    requestJson(messagePath(workspaceId, selectedMessageId), { signal: controller.signal })
+      .then(async ({ data }) => {
+        let full = data
+        if (!full?.item && full?.itemId) {
+          try {
+            const { data: item } = await requestJson(itemPath(workspaceId, full.itemId), { signal: controller.signal })
+            full = { ...full, item }
+          } catch (error) {
+            if (error?.name === 'AbortError') throw error
+          }
+        }
+        if (controller.signal.aborted
+            || requestNumber !== detailRequestRef.current
+            || scopeRef.current.generation !== scope.generation
+            || scopeRef.current.workspaceId !== workspaceId) return
+        setDetail(full)
+      })
+      .catch(error => {
+        if (controller.signal.aborted || error?.name === 'AbortError') return
+        if (requestNumber !== detailRequestRef.current
+            || selectedMessageRef.current !== selectedMessageId
+            || scopeRef.current.generation !== scope.generation
+            || scopeRef.current.workspaceId !== workspaceId) return
+        setDetail(null)
+        setDetailError(problemMessage(error))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted
+            && requestNumber === detailRequestRef.current
+            && selectedMessageRef.current === selectedMessageId
+            && scopeRef.current.generation === scope.generation) setDetailLoading(false)
+      })
+    return () => controller.abort()
+  }, [authStatus, workspaceId, selectedMessageId, detailReload])
+
+  const updateReceiptAttempt = useCallback((key, changes) => {
+    setReceiptAttempts(current => current.map(attempt => attempt.key === key ? { ...attempt, ...changes } : attempt))
+  }, [])
+
+  const refreshMessageLists = useCallback(() => {
+    setListReload(value => value + 1)
+  }, [])
+
+  const resetQueuePosition = useCallback((index = 0, messageId = '') => {
+    ++listRequestRef.current
+    if (index === 0) setCursorStack([null])
+    setPageIndex(index)
+    setMessages([])
+    setNextCursor(null)
+    setListLoading(true)
+    const sameMessage = Boolean(messageId && selectedMessageRef.current === messageId)
+    chooseMessage(messageId)
+    setInspecting(Boolean(messageId))
+    setDetail(previous => previous?.id === messageId ? previous : null)
+    setDetailError('')
+    if (sameMessage) setDetailReload(value => value + 1)
+  }, [chooseMessage])
+
+  const changeFilters = useCallback(patch => {
+    setFilters(previous => ({ ...previous, ...patch }))
+    resetQueuePosition()
+  }, [resetQueuePosition])
+
+  const clearFilters = () => {
+    setSearchDraft('')
+    changeFilters(emptyFilters)
+  }
+
+  useEffect(() => {
+    const q = searchDraft.trim()
+    if (q === filters.q) return undefined
+    const timer = setTimeout(() => changeFilters({ q }), 220)
+    return () => clearTimeout(timer)
+  }, [searchDraft, filters.q, changeFilters])
+
+  const applySearch = event => {
+    event.preventDefault()
+    if (searchDraft.trim() !== filters.q) changeFilters({ q: searchDraft.trim() })
+  }
+
+  const selectMessage = messageId => {
+    if (messageId !== selectedMessageRef.current) chooseMessage(messageId)
+    setInspecting(true)
+    writeWorkbenchRoute(section, messageId)
+    if (window.matchMedia('(max-width: 680px)').matches) window.scrollTo({ top: 0 })
+  }
+
+  const applySection = useCallback((nextSection, { state = '', messageId = '' } = {}) => {
+    setSection(nextSection)
+    setSearchDraft('')
+    setFilters({ ...emptyFilters, state })
+    resetQueuePosition(0, messageId)
+    window.scrollTo({ top: 0 })
+  }, [resetQueuePosition])
+
+  const selectSection = (nextSection, options) => {
+    applySection(nextSection, options)
+    writeWorkbenchRoute(nextSection, options?.messageId)
+  }
+
+  useEffect(() => {
+    if (authStatus !== 'signedIn') return undefined
+    const restore = () => {
+      const route = currentWorkbenchRoute()
+      if (route.section !== section || route.messageId !== selectedMessageRef.current) {
+        applySection(route.section, { messageId: route.messageId })
+      }
+    }
+    window.addEventListener('popstate', restore)
+    window.addEventListener('hashchange', restore)
+    return () => {
+      window.removeEventListener('popstate', restore)
+      window.removeEventListener('hashchange', restore)
+    }
+  }, [authStatus, section, applySection])
+
+  const closeInspector = useCallback(() => {
+    if (section === 'board') chooseMessage('')
+    else setInspecting(false)
+    writeWorkbenchRoute(section)
+    if (window.matchMedia('(max-width: 680px)').matches) window.scrollTo({ top: 0 })
+  }, [section, chooseMessage])
+
+  useEffect(() => {
+    if (section !== 'board' || !selectedMessageId || !inspecting) return undefined
+    const closeOnEscape = event => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open], .sidebar.is-open')) closeInspector()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [section, selectedMessageId, inspecting, closeInspector])
+
+  useEffect(() => {
+    if (inspecting && selectedMessageId && (section === 'board' || window.matchMedia('(max-width: 680px)').matches)) {
+      document.querySelector('.inspector .inspect-back')?.focus({ preventScroll: true })
+    }
+  }, [inspecting, selectedMessageId, section])
+
+  const saveWorkspace = async changes => {
+    if (!workspace || scopeRef.current.workspaceId !== workspace.id) throw new Error('当前工作区不可用。')
+    const { id } = workspace
+    const { generation } = scopeRef.current
+    const apply = data => {
+      if (scopeRef.current.workspaceId === id && scopeRef.current.generation === generation) {
+        setWorkspaces(previous => previous.map(entry => entry.id === id ? data : entry))
+        if (data.timeZone !== workspace.timeZone) {
+          setCalendarDay('')
+          refreshMessageLists()
+        }
+      }
+    }
+    try {
+      const { data } = await requestJson(workspacePath(id), {
+        method: 'PATCH', body: { ...changes, expectedVersion: workspace.version }, csrfToken: session?.csrfToken,
+      })
+      apply(data)
+      return data
+    } catch (error) {
+      if (error instanceof ApiProblem && error.code === 'VERSION_CONFLICT'
+        && scopeRef.current.workspaceId === id && scopeRef.current.generation === generation) {
+        try {
+          const { data } = await requestJson(workspacePath(id))
+          apply(data)
+        } catch {
+          // Keep the draft and surface the conflict for a later retry.
+        }
+      }
+      throw error
+    }
+  }
+
+  const nextPage = () => {
+    if (!nextCursor || listLoading) return
+    setCursorStack(current => [...current.slice(0, pageIndex + 1), nextCursor])
+    resetQueuePosition(pageIndex + 1)
+  }
+
+  const previousPage = () => {
+    if (pageIndex <= 0 || listLoading) return
+    resetQueuePosition(pageIndex - 1)
+  }
+
+  const sendReceiptAttempt = useCallback(async attempt => {
+    if (attempt.workspaceId !== scopeRef.current.workspaceId
+        || attempt.generation !== scopeRef.current.generation) return
+    setActiveReceiptId(attempt.key)
+    setReceiptBusy(true)
+    setReceiptError('')
+    updateReceiptAttempt(attempt.key, { status: 'sending', problem: '', retryable: false })
+    try {
+      const { data } = await requestJson(workspacePath(attempt.workspaceId, '/messages'), {
+        method: 'POST',
+        body: attempt.body,
+        csrfToken: session?.csrfToken,
+        idempotencyKey: attempt.key,
+      })
+      if (attempt.workspaceId !== scopeRef.current.workspaceId
+          || attempt.generation !== scopeRef.current.generation) return
+      if (!isValidReceipt(data)) {
+        const error = new Error('服务端响应不包含完整收件回执。')
+        error.name = 'NetworkError'
+        throw error
+      }
+      updateReceiptAttempt(attempt.key, { status: 'received', receipt: data, problem: '', retryable: false })
+      setSection('inbox')
+      setFilters(emptyFilters)
+      setSearchDraft('')
+      setCursorStack([null])
+      setPageIndex(0)
+      chooseMessage(data?.messageId || '')
+      setInspecting(false)
+      refreshMessageLists()
+    } catch (error) {
+      if (error?.name === 'AbortError') return
+      if (attempt.workspaceId !== scopeRef.current.workspaceId
+          || attempt.generation !== scopeRef.current.generation) return
+      const knownNoWrite = errorHasKnownNoWrite(error)
+      updateReceiptAttempt(attempt.key, {
+        status: knownNoWrite && attempt.status !== 'unknown' ? 'not_received' : 'unknown',
+        problem: problemMessage(error),
+        retryable: error instanceof ApiProblem && (error.retryable || [429, 503].includes(error.status)),
+        errorCode: error instanceof ApiProblem ? error.code : '',
+      })
+    } finally {
+      if (attempt.workspaceId === scopeRef.current.workspaceId
+          && attempt.generation === scopeRef.current.generation) setReceiptBusy(false)
+    }
+  }, [chooseMessage, refreshMessageLists, session?.csrfToken, updateReceiptAttempt])
+
+  const submitMessage = async event => {
+    event.preventDefault()
+    setReceiptError('')
+    if (!messageDraft.text.trim()) {
+      setReceiptError('请先输入消息正文。')
+      return
+    }
+    if (new TextEncoder().encode(messageDraft.text).length > 16_384) {
+      setReceiptError('消息正文超过 16 KiB 限额，请缩短后再提交。')
+      return
+    }
+    let occurredAt = null
+    if (messageDraft.occurredAtLocal) {
+      try {
+        occurredAt = dateTimeLocalToIso(messageDraft.occurredAtLocal, timeZone)
+      } catch (error) {
+        setReceiptError(error.message)
+        return
+      }
+    }
+    const attempt = {
+      key: messageDraft.key,
+      workspaceId,
+      generation: scopeRef.current.generation,
+      body: { text: messageDraft.text, occurredAt },
+      status: 'sending',
+      createdAt: Date.now(),
+    }
+    setReceiptAttempts(current => [attempt, ...current].slice(0, 30))
+    await sendReceiptAttempt(attempt)
+  }
+
+  const startNewMessage = useCallback(preserveText => {
+    const currentText = preserveText ? activeReceipt?.body?.text ?? messageDraft.text : ''
+    let currentTime = ''
+    if (preserveText) currentTime = activeReceipt
+      ? formatDateTimeLocal(activeReceipt.body.occurredAt, timeZone) : messageDraft.occurredAtLocal
+    setMessageDraft({ ...emptyMessageDraft(), text: currentText, occurredAtLocal: currentTime })
+    setActiveReceiptId('')
+    setReceiptError('')
+  }, [activeReceipt, messageDraft.occurredAtLocal, messageDraft.text, timeZone])
+
+  const openReceiptMessage = messageId => {
+    if (!messageId || !workspaceId) return
+    setComposeOpen(false)
+    selectSection('inbox', { messageId })
+    refreshMessageLists()
+  }
+
+  const openReview = () => {
+    if (!detail || detail.id !== selectedMessageId || !canReview) return
+    if (reviewAttempt?.status !== 'unknown') {
+      setReviewForm({ ...itemFormFromView(detail.item, timeZone), title: detail.item?.title || detail.title || '等待人工整理' })
+      setReviewError('')
+    }
+    setReviewOpen(true)
+  }
+
+  useEffect(() => {
+    if (!reviewNotice) return undefined
+    const timer = setTimeout(() => setReviewNotice(''), 3200)
+    return () => clearTimeout(timer)
+  }, [reviewNotice])
+
+  const buildItemInput = useCallback((form = reviewForm, currentItem = detail?.item) => {
+    const title = itemText(form.title, '事项标题', 120)
+    if (form.kind === 'todo') {
+      const action = itemText(form.action, '待办行动', 500)
+      const existingTodo = currentItem?.kind === 'todo' ? currentItem : null
+      let dueAt
+      if (!form.dueAtTouched && existingTodo) dueAt = existingTodo.dueAt ?? null
+      else dueAt = form.dueAtLocal ? dateTimeLocalToIso(form.dueAtLocal, timeZone) : null
+      const displayName = itemText(form.assigneeName, '负责人名称', 80, false)
+      const assignee = !form.assigneeTouched && existingTodo
+        ? existingTodo.assignee ?? null
+        : displayName ? { displayName, userId: null } : null
+      return {
+        kind: 'todo',
+        title,
+        action,
+        assignee,
+        dueAt,
+      }
+    }
+    if (form.kind === 'notification') {
+      const summary = itemText(form.summary, '通知摘要', 500)
+      return {
+        kind: 'notification',
+        title,
+        summary,
+        priority: form.priority || null,
+      }
+    }
+    if (form.kind === 'schedule') {
+      if (!form.startAtLocal) throw new Error('请填写日程开始时间。')
+      const existingSchedule = currentItem?.kind === 'schedule' ? currentItem : null
+      const startAt = !form.startAtTouched && existingSchedule
+        ? existingSchedule.startAt
+        : dateTimeLocalToIso(form.startAtLocal, timeZone)
+      const endAt = !form.endAtTouched && existingSchedule
+        ? existingSchedule.endAt ?? null
+        : form.endAtLocal ? dateTimeLocalToIso(form.endAtLocal, timeZone) : null
+      if (endAt && endAt < startAt) throw new Error('结束时间不能早于开始时间。')
+      const summary = itemText(form.summary, '日程摘要', 500, false)
+      return {
+        kind: 'schedule',
+        title,
+        startAt,
+        endAt,
+        ...(summary ? { summary } : {}),
+      }
+    }
+    throw new Error('请选择有效的事项类型。')
+  }, [detail, reviewForm, timeZone])
+
+  const sendReviewAttempt = useCallback(async attempt => {
+    if (attempt.workspaceId !== scopeRef.current.workspaceId
+        || attempt.generation !== scopeRef.current.generation
+        || selectedMessageRef.current !== attempt.messageId) return
+    setReviewBusy(true)
+    setReviewError('')
+    setReviewNotice('')
+    setReviewAttempt({ ...attempt, status: 'sending' })
+    try {
+      const { data } = await requestJson(messagePath(attempt.workspaceId, attempt.messageId, '/reviews'), {
+        method: 'POST',
+        body: attempt.body,
+        csrfToken: session?.csrfToken,
+        idempotencyKey: attempt.key,
+      })
+      const sameWorkspace = attempt.workspaceId === scopeRef.current.workspaceId
+        && attempt.generation === scopeRef.current.generation
+      if (!sameWorkspace) return
+      refreshMessageLists()
+      if (!isCurrentMessage(attempt.messageId, attempt.workspaceId, attempt.generation)) return
+      if (!data || typeof data.id !== 'string' || !Number.isInteger(data.version) || !['todo', 'notification', 'schedule'].includes(data.kind)) {
+        setReviewAttempt({ ...attempt, status: 'unknown' })
+        setReviewError('')
+        return
+      }
+      setReviewAttempt(null)
+      setReviewOpen(false)
+      const notice = attempt.successMessage
+        || (attempt.purpose === 'candidate'
+          ? data.contentVersion > attempt.priorContentVersion
+            ? '新整理结果已确认，旧版本的群内披露审批已失效。'
+            : '新整理结果已确认。'
+          : '人工复核已保存。')
+      setReviewNotice(notice)
+      setReviewError('')
+      setDetail(previous => previous?.id === attempt.messageId ? {
+        ...previous,
+        candidate: null,
+        item: data,
+        itemId: data?.id || previous.itemId,
+        processingState: 'settled',
+        reviewReason: null,
+      } : previous)
+      try {
+        const { data: latest } = await requestJson(messagePath(attempt.workspaceId, attempt.messageId))
+        if (isCurrentMessage(attempt.messageId, attempt.workspaceId, attempt.generation)) {
+          setDetail(previous => previous?.id === attempt.messageId
+            ? { ...latest, item: latest?.item || data, itemId: latest?.itemId || data.id }
+            : previous)
+        }
+      } catch {
+        if (isCurrentMessage(attempt.messageId, attempt.workspaceId, attempt.generation)) {
+          setDetailReload(value => value + 1)
+        }
+      }
+    } catch (error) {
+      if (error?.name === 'AbortError') return
+      if (attempt.workspaceId !== scopeRef.current.workspaceId
+          || attempt.generation !== scopeRef.current.generation
+          || selectedMessageRef.current !== attempt.messageId) return
+      const candidateStale = error instanceof ApiProblem && error.code === 'CANDIDATE_STALE'
+      if (error instanceof ApiProblem && ['VERSION_CONFLICT', 'CANDIDATE_STALE'].includes(error.code)) {
+        setDetailReload(value => value + 1)
+      }
+      if (errorHasKnownNoWrite(error) && attempt.status !== 'unknown') {
+        setReviewAttempt(null)
+        if (attempt.purpose === 'candidate' && !candidateStale) setActionError(problemMessage(error))
+        else if (candidateStale) setActionError('')
+        else setReviewError(problemMessage(error))
+      } else {
+        setReviewAttempt({ ...attempt, status: 'unknown' })
+        setReviewError('')
+        if (attempt.purpose === 'candidate') {
+          setReviewForm({
+            ...itemFormFromView(detail?.item, timeZone),
+            title: detail?.item?.title || detail?.title || '等待人工整理',
+          })
+          setReviewOpen(true)
+          setDetailReload(value => value + 1)
+        }
+      }
+    } finally {
+      if (isCurrentMessage(attempt.messageId, attempt.workspaceId, attempt.generation)) setReviewBusy(false)
+    }
+  }, [detail, isCurrentMessage, refreshMessageLists, session?.csrfToken, timeZone])
+
+  const startReviewDecision = async (body, { purpose = 'manual', successMessage, priorContentVersion } = {}) => {
+    if (!detail || !workspaceId) return
+    setActionError('')
+    await sendReviewAttempt({
+      key: createRequestKey(),
+      body,
+      workspaceId,
+      messageId: detail.id,
+      generation: scopeRef.current.generation,
+      status: 'sending',
+      purpose,
+      successMessage,
+      priorContentVersion,
+    })
+  }
+
+  const submitReview = async event => {
+    event.preventDefault()
+    if (!detail || !workspaceId) return
+    let item
+    try {
+      item = buildItemInput()
+    } catch (error) {
+      setReviewError(error.message)
+      return
+    }
+    const body = {
+      expectedVersion: detail.version,
+      decision: 'manual',
+      item,
+      ...(detail.item ? { expectedItemVersion: detail.item.version } : {}),
+    }
+    await startReviewDecision(body)
+  }
+
+  const confirmCandidate = async () => {
+    if (!detail?.item || !detail.candidate?.id) return
+    setReviewError('')
+    const body = {
+      expectedVersion: detail.version,
+      expectedItemVersion: detail.item.version,
+      decision: 'apply_candidate',
+      candidateId: detail.candidate.id,
+    }
+    await startReviewDecision(body, {
+      purpose: 'candidate',
+      priorContentVersion: detail.item.contentVersion,
+    })
+  }
+
+  const keepCurrentCandidate = async () => {
+    if (!detail?.item || !detail.candidate?.id) return
+    let item
+    try {
+      item = buildItemInput(itemFormFromView(detail.item, timeZone), detail.item)
+    } catch (error) {
+      setActionError(error.message)
+      return
+    }
+    setActionError('')
+    setReviewError('')
+    const body = {
+      expectedVersion: detail.version,
+      expectedItemVersion: detail.item.version,
+      decision: 'manual',
+      item,
+    }
+    await startReviewDecision(body, {
+      purpose: 'candidate',
+      successMessage: '已保留当前事项并放弃新整理结果。',
+    })
+  }
+
+  const retryReviewAttempt = () => {
+    if (!reviewAttempt) return
+    sendReviewAttempt(reviewAttempt)
+  }
+
+  const editAfterUnknownReview = () => {
+    if (!window.confirm('这次确认结果未确认。继续编辑会放弃原请求键，请先确定不再重试原确认。')) return
+    setReviewAttempt(null)
+    setReviewError('你可以继续编辑并以新的确认请求提交。')
+  }
+
+  const setCompletion = useCallback(async (item, state) => {
+    const scope = scopeRef.current
+    if (!workspaceId || scope.workspaceId !== workspaceId) throw new Error('当前工作区不可用。')
+    const currentScope = () => scopeRef.current.generation === scope.generation
+      && scopeRef.current.workspaceId === workspaceId
+    try {
+      const { data } = await requestJson(itemPath(workspaceId, item.id, '/completion'), {
+        method: 'PUT',
+        body: { expectedVersion: item.version, state },
+        csrfToken: session?.csrfToken,
+      })
+      if (currentScope()) {
+        refreshMessageLists()
+        if (selectedMessageRef.current === item.messageId) {
+          setDetail(previous => previous?.id === item.messageId ? { ...previous, item: data } : previous)
+        }
+      }
+    } catch (error) {
+      if (currentScope() && error instanceof ApiProblem && error.code === 'VERSION_CONFLICT') {
+        refreshMessageLists()
+        if (selectedMessageRef.current === item.messageId) setDetailReload(value => value + 1)
+      }
+      throw error
+    }
+  }, [workspaceId, session?.csrfToken, refreshMessageLists])
+
+  const performItemAction = async (action, item) => {
+    const messageId = selectedMessageRef.current
+    const requestWorkspaceId = workspaceId
+    const generation = scopeRef.current.generation
+    if (!item || !requestWorkspaceId || !messageId) return
+    setActionBusy(true)
+    setActionError('')
+    try {
+      if (action === 'completion') {
+        const state = item.completionState === 'done' ? 'open' : 'done'
+        await setCompletion(item, state)
+      } else {
+        const read = !item.readAt
+        const { data } = await requestJson(itemPath(requestWorkspaceId, item.id, '/reading'), {
+          method: 'PUT',
+          body: { read },
+          csrfToken: session?.csrfToken,
+        })
+        if (requestWorkspaceId === scopeRef.current.workspaceId && generation === scopeRef.current.generation) refreshMessageLists()
+        if (!isCurrentMessage(messageId, requestWorkspaceId, generation)) return
+        setDetail(previous => previous?.id === messageId
+          ? { ...previous, item: { ...previous.item, readAt: data?.readAt ?? null } }
+          : previous)
+      }
+    } catch (error) {
+      if (isCurrentMessage(messageId, requestWorkspaceId, generation)) {
+        setActionError(problemMessage(error))
+      }
+    } finally {
+      if (isCurrentMessage(messageId, requestWorkspaceId, generation)) setActionBusy(false)
+    }
+  }
+
+  const toggleVisibility = async () => {
+    if (!detail || !workspaceId) return
+    const messageId = detail.id
+    const requestWorkspaceId = workspaceId
+    const generation = scopeRef.current.generation
+    setActionBusy(true)
+    setActionError('')
+    const visibility = detail.visibility === 'workspace' ? 'private' : 'workspace'
+    try {
+      const { data } = await requestJson(messagePath(requestWorkspaceId, messageId, '/visibility'), {
+        method: 'PATCH',
+        body: { expectedVersion: detail.version, visibility },
+        csrfToken: session?.csrfToken,
+      })
+      if (requestWorkspaceId === scopeRef.current.workspaceId && generation === scopeRef.current.generation) refreshMessageLists()
+      if (!isCurrentMessage(messageId, requestWorkspaceId, generation)) return
+      setDetail(previous => previous?.id === messageId ? data : previous)
+    } catch (error) {
+      if (isCurrentMessage(messageId, requestWorkspaceId, generation)) {
+        setActionError(problemMessage(error))
+        if (error instanceof ApiProblem && error.code === 'VERSION_CONFLICT') setDetailReload(value => value + 1)
+      }
+    } finally {
+      if (isCurrentMessage(messageId, requestWorkspaceId, generation)) setActionBusy(false)
+    }
+  }
+
+  const retryExtraction = async () => {
+    if (!detail || !workspaceId || !canReview) return
+    const { id, version } = detail
+    const { generation } = scopeRef.current
+    const previous = extractionAttemptRef.current
+    const key = previous?.id === id && previous.version === version && previous.generation === generation
+      ? previous.key : createRequestKey()
+    extractionAttemptRef.current = { id, version, generation, key }
+    setActionBusy(true)
+    setActionError('')
+    try {
+      await requestJson(messagePath(workspaceId, id, '/extraction-runs'), {
+        method: 'POST', body: { expectedVersion: version }, csrfToken: session?.csrfToken, idempotencyKey: key,
+      })
+      if (isCurrentMessage(id, workspaceId, generation)) {
+        setDetailReload(value => value + 1)
+        refreshMessageLists()
+      }
+    } catch (error) {
+      if (isCurrentMessage(id, workspaceId, generation)) {
+        setActionError(problemMessage(error))
+        if (error instanceof ApiProblem && error.code === 'VERSION_CONFLICT') setDetailReload(value => value + 1)
+      }
+    } finally {
+      if (isCurrentMessage(id, workspaceId, generation)) setActionBusy(false)
+    }
+  }
+
+  const openComposer = () => {
+    if (activeReceipt?.status === 'received') startNewMessage(false)
+    setReceiptError('')
+    setComposeOpen(true)
+  }
+
+  if (authStatus === 'checking' || authStatus === 'signingIn') {
+    return <LoginPage busy error="" onSubmit={signIn} />
+  }
+  if (authStatus === 'unavailable') {
+    return <LoginPage busy={false} error={authError} onRetry={() => setAuthReload(value => value + 1)} onSubmit={signIn} />
+  }
+  if (authStatus === 'signedOut') {
+    return <LoginPage busy={false} error={authError} onSubmit={signIn} />
+  }
+
+  const currentDetail = detail?.id === selectedMessageId ? detail : null
+  const inspector = workspace && <MessageInspector key={`${workspaceId}:${selectedMessageId}`} section={section}
+    workspaceId={workspaceId} workspaceName={workspace.name} userId={session?.user?.id}
+    selectedMessageId={selectedMessageId} detail={currentDetail} detailLoading={detailLoading} detailError={detailError}
+    timeZone={timeZone} canReview={canReview} canProcess={canProcess}
+    onBack={closeInspector} onToggleVisibility={toggleVisibility}
+    onOpenReview={openReview} onRetryExtraction={retryExtraction} reviewNotice={reviewNotice}
+    onConfirmCandidate={confirmCandidate} onKeepCurrent={keepCurrentCandidate}
+    onToggleCompletion={() => performItemAction('completion', currentDetail?.item)}
+    onToggleReading={() => performItemAction('reading', currentDetail?.item)}
+    actionBusy={actionBusy || reviewBusy} actionError={actionError} />
+  const settings = { workspace, user: session?.user, onSaveWorkspace: saveWorkspace,
+    onSelectSection: selectSection, onOpenDemo: openPrototypeDemo, describeError: problemMessage }
+  let content
+  if (!workspace) {
+    content = <div className="panel"><QueueEmpty title="尚无可访问的工作区" text="请联系工作区管理员授予成员权限，然后重新登录。">
+      <button className="button quiet" type="button" onClick={logout}>退出</button>
+    </QueueEmpty></div>
+  } else if (section === 'board') {
+    content = <WorkbenchBoard key={workspaceId} workspace={workspace} user={session?.user}
+      reloadKey={listReload} selectedMessageId={selectedMessageId} inspector={inspector} describeError={problemMessage}
+      onSelectMessage={selectMessage} onCompose={openComposer} onSetCompletion={setCompletion} />
+  } else if (section === 'calendar') {
+    content = <CalendarPage workspace={workspace} selectedDay={calendarDay} onSelectDay={setCalendarDay}
+      onOpenMessage={messageId => selectSection('inbox', { messageId })} reloadKey={listReload} describeError={problemMessage} />
+  } else if (section === 'setup') {
+    content = <LocalSetupPage key={workspaceId} {...settings} />
+  } else if (section === 'channels') {
+    content = <ChannelsPage key={workspaceId} workspace={workspace} csrfToken={session?.csrfToken}
+      describeError={problemMessage} onOpenDemo={openPrototypeDemo} onGoInbox={() => selectSection('inbox')} />
+  } else if (section === 'workspace') {
+    content = <WorkspaceSettingsPage key={workspaceId} {...settings} />
+  } else {
+    content = <>
+      <PageHeading section={section} timeZone={timeZone} />
+      {section === 'inbox' && <>
+        <InboxStats overview={overview} unavailable={Boolean(overviewError)}
+          onInbox={() => selectSection('inbox')} onReview={() => selectSection('review')}
+          onToday={() => selectSection('todos', { state: 'today' })} onUnread={() => selectSection('notices', { state: 'unread' })} />
+        {overviewError && <div className="banner" data-tone="warning" role="status">
+          <p>无法读取事项概况。{overviewError}</p>
+          <button type="button" className="quiet-link" onClick={refreshMessageLists}>重新读取</button>
+        </div>}
+      </>}
+      <div className={`split${inspecting && selectedMessageId ? ' is-inspecting' : ''}`}>
+        <MessageQueue section={section} messages={messages} loading={listLoading} error={listError}
+          selectedMessageId={selectedMessageId} timeZone={timeZone} filters={filters} query={searchDraft}
+          onQueryChange={setSearchDraft} onSearch={applySearch} onFilterChange={changeFilters} onResetFilters={clearFilters}
+          onSelectMessage={selectMessage} onCompose={openComposer} onReload={refreshMessageLists}
+          pageIndex={pageIndex} hasNext={Boolean(nextCursor)} onPreviousPage={previousPage} onNextPage={nextPage} />
+        {inspector}
+      </div>
+    </>
+  }
+
+  return (
+    <>
+      <WorkbenchFrame user={session?.user} workspace={workspace} workspaces={workspaces} section={section}
+        overview={overview} onWorkspaceChange={switchWorkspace} onSelectSection={selectSection}
+        onCompose={openComposer} onLogout={logout} onOpenDemo={openPrototypeDemo}>
+        {authError && <p className="banner" data-tone="danger" role="alert">{authError}</p>}
+        {content}
+      </WorkbenchFrame>
+      <MessageComposer
+        open={composeOpen}
+        draft={messageDraft}
+        setDraft={setMessageDraft}
+        attempts={receiptAttempts}
+        activeAttempt={activeReceipt}
+        timeZone={timeZone}
+        workspaceName={workspace?.name}
+        busy={receiptBusy}
+        error={receiptError}
+        onClose={() => setComposeOpen(false)}
+        onSubmit={submitMessage}
+        onRetry={sendReceiptAttempt}
+        onStartNew={startNewMessage}
+        onOpenReceipt={openReceiptMessage}
+      />
+      <ReviewDialog open={reviewOpen} detail={currentDetail} form={reviewForm} setForm={setReviewForm}
+        timeZone={timeZone} busy={reviewBusy} error={reviewError} onSubmit={submitReview}
+        onCancel={() => setReviewOpen(false)} attempt={reviewAttempt} onRetryAttempt={retryReviewAttempt} onEditAttempt={editAfterUnknownReview} />
+    </>
+  )
+}
+
+createRoot(document.getElementById('root')).render(<App />)

@@ -1,0 +1,2279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>消息工作台 · P3 风格选择</title>
+  <style>
+    :root {
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+      color: #19253a;
+      background: #f5f6f9;
+      --paper: #fff;
+      --ink: #19253a;
+      --muted: #54627a;
+      --line: #dce1eb;
+      --primary: #3145ab;
+      --primary-deep: #24358d;
+      --primary-pale: #eef1ff;
+      --container: 1440px;
+      --gutter: clamp(16px, 3.3vw, 52px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-width: 0; }
+    h1, h2, h3, p { margin: 0; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; }
+    :focus-visible { outline: 3px solid #586de3; outline-offset: 3px; }
+    :where(button, input) { -webkit-tap-highlight-color: transparent; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .container { width: min(var(--container), 100% - 2 * var(--gutter)); margin-inline: auto; }
+
+    .masthead {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+    }
+    .masthead-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 66px; }
+    .brand, .header-actions, .brand-stage { display: flex; align-items: center; gap: 12px; }
+    .brand { white-space: nowrap; font-weight: 750; }
+    .brand-mark {
+      position: relative;
+      flex: 0 0 34px;
+      height: 34px;
+      border-radius: 10px;
+      color: #fff;
+      background: #273776;
+    }
+    .brand-mark::before {
+      content: "";
+      position: absolute;
+      inset: 9px 8px 10px;
+      border: 1.5px solid;
+      border-radius: 4px 4px 4px 1px;
+      transform: skewY(-5deg);
+    }
+    .brand-mark::after {
+      content: "";
+      position: absolute;
+      top: 14px;
+      left: 12px;
+      width: 9px;
+      height: 1.5px;
+      background: currentColor;
+      box-shadow: 0 4px currentColor;
+      transform: rotate(-5deg);
+    }
+    .brand-stage { color: var(--muted); font-size: 12px; font-weight: 500; }
+    .brand-stage::before { content: ""; height: 16px; border-left: 1px solid var(--line); }
+    .header-actions { gap: 8px; }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 6px 12px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      color: var(--ink);
+      background: transparent;
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .button:hover { background: #eef1f7; }
+    .button-secondary { border-color: var(--line); background: var(--paper); }
+    .button-primary { color: #fff; background: var(--primary); }
+    .button-primary:hover { background: var(--primary-deep); }
+    .button:disabled { color: #52617a; background: #f3f5f9; border-color: var(--line); }
+    .button[aria-pressed="true"], #chosen-trigger { color: var(--primary-deep); background: var(--primary-pale); border-color: #c4cdf8; }
+    .compare-count { font-variant-numeric: tabular-nums; }
+    .compare-mark { display: inline-block; width: 15px; height: 13px; border: 1.4px solid currentColor; border-radius: 3px; }
+    .compare-mark::after { content: ""; display: block; height: 100%; margin-inline-start: 50%; border-left: 1.4px solid currentColor; }
+
+    main { padding-block: clamp(19px, 3vw, 42px) 24px; }
+    .hero {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: 225px;
+      isolation: isolate;
+      overflow: hidden;
+      padding: clamp(24px, 3.7vw, 60px);
+      border: 1px solid #d8def1;
+      border-radius: 21px;
+      background: linear-gradient(112deg, #eaedf9 45%, #dce3fa 100%);
+    }
+    .hero-copy { max-width: 75%; }
+    .hero-meta { display: flex; align-items: center; gap: 8px; color: #3b4b79; font-size: 12px; font-weight: 700; }
+    .hero-dot { width: 5px; height: 5px; border-radius: 50%; background: #596cc1; }
+    h1 {
+      margin-block: 12px 13px;
+      color: #172449;
+      font-size: clamp(29px, 4.1vw, 59px);
+      font-weight: 800;
+      line-height: 1.16;
+      letter-spacing: -0.065em;
+      text-wrap: balance;
+    }
+    .hero-copy > p:last-child { color: #3d4c6e; font-size: clamp(13px, 1.25vw, 16px); line-height: 1.7; }
+    .hero-art {
+      position: absolute;
+      z-index: -1;
+      right: 3%;
+      top: 50%;
+      width: min(28%, 350px);
+      aspect-ratio: 1.34;
+      transform: translateY(-49%);
+      background: radial-gradient(circle at 54% 54%, #eef2ff 6%, transparent 74%);
+    }
+    .hero-art::before {
+      position: absolute;
+      content: "";
+      inset: -5%;
+      background-image: radial-gradient(#5366a54d 1px, transparent 1px);
+      background-size: 11px 11px;
+      mask-image: radial-gradient(ellipse, #000 32%, transparent 72%);
+    }
+    .plate {
+      position: absolute;
+      top: 19%;
+      left: 16%;
+      display: grid;
+      grid-template-columns: 24% 1fr;
+      grid-template-rows: 18% 1fr;
+      width: 63%;
+      height: 61%;
+      overflow: hidden;
+      border: 1px solid var(--plate-line);
+      border-radius: 12px;
+      color: var(--plate-line);
+      background: var(--plate-bg);
+      box-shadow: 0 12px 24px #222c6328;
+    }
+    .plate-peach { --plate-bg: #fff2dd; --plate-line: #dfa685; transform: translate(-15%, 13%) rotate(-14deg); }
+    .plate-ink { --plate-bg: #2a3562; --plate-line: #879adf; transform: translate(24%, -12%) rotate(13deg); }
+    .plate-cloud { --plate-bg: #fcfcff; --plate-line: #a2afe9; transform: translate(7%, 23%) rotate(-1deg); }
+    .plate-top { grid-column: 1 / -1; border-bottom: 1px solid; background: color-mix(in srgb, currentColor 11%, transparent); }
+    .plate-rail { border-right: 1px solid; background: color-mix(in srgb, currentColor 17%, transparent); }
+    .plate-content {
+      margin: 10%;
+      border: 1px solid;
+      border-radius: 4px;
+      background: repeating-linear-gradient(0deg, transparent 0 28%, color-mix(in srgb, currentColor 66%, transparent) 28% 30%);
+    }
+
+    .catalog { margin-top: clamp(25px, 4vw, 51px); }
+    .catalog-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 17px; margin-bottom: 15px; }
+    .catalog-title { display: flex; flex-wrap: wrap; gap: 7px 14px; align-items: baseline; }
+    .catalog-title h2 { font-size: clamp(21px, 2vw, 26px); line-height: 1.3; letter-spacing: -0.04em; }
+    .result-count { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .search-box { position: relative; display: flex; align-items: center; flex: 0 1 320px; min-width: 0; }
+    .search-mark {
+      position: absolute;
+      left: 13px;
+      top: 12px;
+      width: 13px;
+      height: 13px;
+      border: 1.6px solid #516282;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .search-mark::after {
+      content: "";
+      position: absolute;
+      top: 9px;
+      left: 9px;
+      width: 5px;
+      height: 1.6px;
+      background: #516282;
+      transform: rotate(46deg);
+    }
+    .search-box input {
+      width: 100%;
+      height: 40px;
+      padding: 0 12px 0 35px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      color: var(--ink);
+      background: var(--paper);
+      font-size: 13px;
+    }
+    .search-box input::placeholder { color: #596983; opacity: 1; }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
+    .filter { min-height: 34px; padding-inline: 11px; color: var(--muted); font-size: 12px; }
+    .filter[aria-pressed="true"] { color: #fff; background: #273776; border-color: #273776; }
+    .filter-count { font-variant-numeric: tabular-nums; opacity: 0.83; }
+    .catalog-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 19px; }
+    .style-card {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 9px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: var(--paper);
+      box-shadow: 0 2px 3px #27355507;
+    }
+    .style-card.is-chosen { border-color: #6478db; box-shadow: inset 0 0 0 1px #6478db; }
+    .card-copy { display: grid; gap: 8px; padding: 13px 7px 11px; }
+    .card-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+    .card-title h3 { font-size: 17px; font-weight: 780; letter-spacing: -0.035em; }
+    .reference-name { color: var(--muted); font-family: system-ui, sans-serif; font-size: 12px; overflow-wrap: anywhere; }
+    .card-note { color: #43516b; font-size: 12px; line-height: 1.64; overflow-wrap: anywhere; }
+    .card-footer {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-top: auto;
+      padding: 8px 4px 0;
+      border-top: 1px solid #edf0f6;
+    }
+    .open-style { color: var(--primary-deep); }
+    .arrow { font-family: system-ui, sans-serif; font-size: 16px; line-height: 1; }
+    .card-badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .pick-flag, .shortlist-flag { padding: 2px 7px; border-radius: 5px; font-size: 10px; font-weight: 750; }
+    .shortlist-flag { color: #38488a; background: #edf0fd; }
+    .pick-flag { color: #094d37; background: #e5f6ed; }
+    .compare-toggle { min-height: 33px; padding: 5px 8px; font-size: 12px; }
+    .toggle-mark { font-size: 15px; line-height: 1; }
+    .empty {
+      display: grid;
+      justify-items: center;
+      gap: 12px;
+      padding: 45px 16px;
+      border: 1px dashed #bcc8e0;
+      border-radius: 13px;
+      text-align: center;
+      background: var(--paper);
+    }
+    .empty p { color: var(--muted); font-size: 13px; }
+    .footnote { margin-top: 23px; padding-top: 15px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.6; }
+
+    .specimen {
+      --app-font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      --display-font: var(--app-font);
+      --metric-font: var(--app-font);
+      --heading-weight: 720;
+      --cell: 6px;
+      --step: 5px;
+      --rail-width: 17%;
+      display: block;
+      min-width: 0;
+      container-type: inline-size;
+      color: var(--sample-ink);
+      font-family: var(--app-font);
+    }
+    .density-dense { --cell: 4px; --step: 4px; }
+    .density-roomy { --cell: 8px; --step: 7px; }
+    .font-serif { --display-font: Georgia, "Noto Serif CJK SC", "Songti SC", SimSun, serif; --heading-weight: 650; }
+    .font-mono { --metric-font: Consolas, "SFMono-Regular", "Microsoft YaHei UI", monospace; }
+    .font-condensed { --display-font: "Arial Narrow", "Microsoft YaHei UI", system-ui, sans-serif; --heading-weight: 850; }
+    .font-round { --display-font: "Trebuchet MS", "Hiragino Maru Gothic ProN", "Microsoft YaHei UI", system-ui, sans-serif; }
+    .sample-frame {
+      display: grid;
+      min-width: 0;
+      min-height: 224px;
+      align-items: center;
+      padding: clamp(5px, 2.4cqi, 15px);
+      border-radius: 10px;
+      background-color: var(--sample-canvas);
+    }
+    .motif-grid .sample-frame {
+      background-image: linear-gradient(to right, var(--sample-decoration) 1px, transparent 1px), linear-gradient(to bottom, var(--sample-decoration) 1px, transparent 1px);
+      background-size: 13px 13px;
+    }
+    .motif-glow .sample-frame { background-image: radial-gradient(ellipse at 89% 7%, color-mix(in srgb, var(--sample-accent-two) 52%, var(--sample-canvas)) 0, transparent 77%); }
+    .motif-bands .sample-frame { background-image: linear-gradient(150deg, var(--sample-decoration) 0 32%, transparent 32% 64%, var(--sample-decoration) 64%); }
+    .motif-dots .sample-frame { background-image: radial-gradient(var(--sample-decoration) 1.1px, transparent 1.1px); background-size: 11px 11px; }
+    .motif-frame .sample-frame { box-shadow: inset 0 3px var(--sample-accent), inset 0 0 0 1px var(--sample-line); }
+    .sample-window {
+      overflow: hidden;
+      min-width: 0;
+      border: 1px solid var(--sample-line);
+      border-radius: var(--sample-radius);
+      background: var(--sample-panel);
+      box-shadow: 0 4px 14px #171e3722;
+      font-size: clamp(10px, 2.85cqi, 12px);
+      line-height: 1.28;
+    }
+    .sample-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      padding: 6px var(--cell);
+      border-bottom: 1px solid var(--sample-line);
+    }
+    .sample-brand { display: inline-flex; align-items: center; gap: 5px; font-weight: 730; }
+    .sample-logo { width: 0.8em; height: 0.8em; flex: none; border-radius: min(4px, var(--sample-radius)); background: var(--sample-accent); }
+    .sample-tz { color: var(--sample-muted); font-family: var(--metric-font); font-size: 0.83em; }
+    .sample-main { display: grid; grid-template-columns: var(--rail-width) minmax(0, 0.94fr) minmax(0, 1.16fr); min-height: 139px; }
+    .sample-nav {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: var(--cell) 3px;
+      border-right: 1px solid var(--sample-line);
+      color: var(--sample-nav-ink);
+      background: var(--sample-rail);
+    }
+    .sample-nav span { display: block; padding: 4px 2px; border-radius: min(5px, var(--sample-radius)); text-align: center; }
+    .sample-nav .sample-nav-active { color: var(--sample-on-nav-active); background: var(--sample-nav-active); font-weight: 720; }
+    .sample-list, .sample-detail { min-width: 0; padding: calc(var(--cell) + 1px); }
+    .sample-list { border-right: 1px solid var(--sample-line); }
+    .sample-section-heading {
+      display: block;
+      margin-bottom: var(--step);
+      font: var(--heading-weight) 1.15em/1.16 var(--display-font);
+      letter-spacing: -0.035em;
+      overflow-wrap: anywhere;
+    }
+    .sample-rows { display: grid; gap: 2px; }
+    .sample-item {
+      display: grid;
+      gap: 3px;
+      min-width: 0;
+      padding: calc(var(--step) - 1px) var(--step);
+      border: 1px solid transparent;
+      border-radius: min(6px, var(--sample-radius));
+      overflow-wrap: anywhere;
+    }
+    .sample-item strong { color: var(--sample-ink); font-size: 0.94em; font-weight: 680; }
+    .sample-item > span { color: var(--sample-muted); font-size: 0.8em; }
+    .sample-item.current { background: var(--sample-selected); border-color: var(--sample-line); }
+    .sample-detail { display: grid; align-content: start; gap: var(--step); }
+    .sample-detail .sample-section-heading { margin-bottom: 0; }
+    .sample-state {
+      display: inline-flex;
+      align-items: center;
+      justify-self: start;
+      gap: 3px;
+      width: fit-content;
+      padding: 2px 5px;
+      border-radius: min(6px, var(--sample-radius));
+      color: var(--sample-ink);
+      background: var(--sample-selected);
+      font-size: 0.83em;
+      font-weight: 680;
+    }
+    .sample-state::before { content: ""; width: 4px; height: 4px; border: 1px solid; border-radius: 50%; }
+    .sample-quote {
+      display: block;
+      padding: calc(var(--step) + 1px);
+      border-inline-start: 2px solid var(--sample-accent);
+      border-radius: 0 min(6px, var(--sample-radius)) min(6px, var(--sample-radius)) 0;
+      color: var(--sample-ink);
+      background: var(--sample-evidence);
+      font-size: 0.88em;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .sample-field { display: flex; flex-wrap: wrap; gap: 2px 6px; justify-content: space-between; color: var(--sample-muted); font-size: 0.84em; }
+    .sample-field strong { color: var(--sample-ink); font-family: var(--metric-font); }
+    .sample-action {
+      justify-self: start;
+      padding: 3px 6px;
+      border-radius: min(7px, var(--sample-radius));
+      color: var(--sample-on-accent);
+      background: var(--sample-accent);
+      font-size: 0.86em;
+      font-weight: 750;
+    }
+    .layout-grid .sample-window { box-shadow: none; }
+    .layout-grid .sample-rows { gap: 0; border-top: 1px solid var(--sample-line); }
+    .layout-grid .sample-item { border: 0; border-bottom: 1px solid var(--sample-line); border-radius: 0; }
+    .layout-grid .sample-item.current { box-shadow: inset 2px 0 var(--sample-accent); }
+    .layout-grid .sample-field { padding-block: 4px; border-block: 1px solid var(--sample-line); }
+    .layout-grid .sample-nav-active { border-radius: 0; }
+    .layout-stack .sample-main, .layout-focus .sample-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+    .layout-stack .sample-nav, .layout-focus .sample-nav {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      padding: 3px var(--cell);
+      border-right: 0;
+      border-bottom: 1px solid var(--sample-line);
+    }
+    .layout-stack .sample-item { border-color: var(--sample-line); }
+    .layout-stack .sample-section-heading { font-size: 1.23em; }
+    .layout-focus .sample-main { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+    .layout-focus .sample-detail { grid-column: 1; grid-row: 2; border-right: 1px solid var(--sample-line); }
+    .layout-focus .sample-list { grid-column: 2; grid-row: 2; border-right: 0; }
+    .layout-focus .sample-detail .sample-section-heading { font-size: 1.36em; }
+    .layout-focus .sample-item { border-bottom-color: var(--sample-line); }
+    .specimen-expanded .sample-frame { min-height: 265px; padding: clamp(6px, 3cqi, 22px); }
+    .specimen-expanded .sample-window { font-size: clamp(11px, 2.85cqi, 17px); }
+    .specimen-expanded .sample-main { min-height: 180px; }
+    .specimen-expanded .sample-header,
+    .specimen-expanded .sample-list,
+    .specimen-expanded .sample-detail { padding: calc(var(--cell) + clamp(2px, 1.5cqi, 12px)); }
+
+    dialog {
+      width: min(850px, calc(100% - 26px));
+      max-width: none;
+      max-height: calc(100% - 28px);
+      margin: auto;
+      padding: 0;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      color: var(--ink);
+      background: var(--paper);
+      box-shadow: 0 28px 100px #151e4a43;
+    }
+    dialog::backdrop { background: #15223d82; }
+    dialog.mode-compare { width: min(1260px, calc(100% - 26px)); }
+    dialog.mode-decision { width: min(530px, calc(100% - 26px)); }
+    .dialog-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; padding: clamp(16px, 3vw, 25px); border-bottom: 1px solid var(--line); }
+    .dialog-head h2 { font-size: clamp(18px, 3vw, 25px); letter-spacing: -0.045em; overflow-wrap: anywhere; }
+    .dialog-meta { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .dialog-close { flex: 0 0 40px; padding: 0; font-size: 24px; font-weight: 500; line-height: 1; }
+    .dialog-body { display: grid; gap: 16px; padding: clamp(12px, 3vw, 24px); }
+    .dialog-body p { color: var(--muted); font-size: 13px; line-height: 1.65; }
+    .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+    .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .compare-grid.single { grid-template-columns: minmax(0, 1fr); }
+    .compare-entry { display: grid; grid-template-rows: auto auto 1fr auto auto; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+    .compare-entry h3 { margin: 2px 0; font-size: 17px; }
+    .compare-entry .dialog-actions { margin-top: auto; }
+    @supports (grid-template-rows: subgrid) {
+      .compare-entry { grid-row: span 5; grid-template-rows: subgrid; }
+      .compare-entry .specimen { display: grid; }
+    }
+    .palette { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+    .swatch { width: 18px; height: 18px; border: 1px solid #808da778; border-radius: 5px; background: var(--swatch); }
+    .decision-field { display: grid; gap: 6px; color: var(--ink); font-size: 12px; }
+    .decision-field textarea { width: 100%; resize: vertical; padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #f6f7fc; font: inherit; font-size: 14px; line-height: 1.55; }
+    .copy-status { min-height: 21px; }
+    .notice {
+      position: fixed;
+      z-index: 3;
+      right: var(--gutter);
+      bottom: 20px;
+      max-width: calc(100% - 2 * var(--gutter));
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: #fff;
+      background: #223268;
+      box-shadow: 0 6px 18px #14234d2e;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 1120px) { .catalog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 730px) {
+      .brand-stage { display: none; }
+      .hero { min-height: 174px; }
+      .hero-copy { max-width: 82%; }
+      .catalog-grid { gap: 12px; }
+      .compare-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 630px) {
+      .masthead-inner { min-height: 60px; }
+      .brand { gap: 7px; font-size: 14px; }
+      .brand-mark { flex-basis: 34px; }
+      .header-actions { gap: 4px; }
+      .header-actions .button { min-height: 36px; gap: 4px; padding-inline: 7px; font-size: 12px; }
+      #chosen-trigger { font-size: 0; }
+      #chosen-trigger::after { content: "已暂选"; font-size: 12px; }
+      .hero { min-height: 0; border-radius: 16px; }
+      .hero-copy { max-width: none; }
+      .hero-art { display: none; }
+      .catalog-head { align-items: stretch; flex-direction: column; gap: 12px; }
+      .search-box { flex: 1; }
+      .search-box input { font-size: 16px; }
+      .catalog-grid { grid-template-columns: minmax(0, 1fr); }
+      .filter-bar { gap: 4px; }
+      .filter { gap: 5px; padding-inline: 8px; }
+    }
+    @media (pointer: coarse) { .button, .filter, .compare-toggle, .header-actions .button { min-height: 44px; } }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="container masthead-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>消息工作台</span>
+        <span class="brand-stage">P3 交互与原型</span>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="button button-secondary" id="chosen-trigger" data-action="decision" hidden></button>
+        <button type="button" class="button button-secondary" id="compare-trigger" data-action="compare" disabled>
+          <span class="compare-mark" aria-hidden="true"></span>对比 <span class="compare-count" id="compare-count">0 / 2</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <p class="hero-meta">首个 MVP <span class="hero-dot" aria-hidden="true"></span> 0.3.0 文本版</p>
+        <h1 id="page-title">为消息工作台选择风格</h1>
+        <p>用同一组收件箱和原文证据，比较不同风格在工作台里的效果。</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <span class="plate plate-peach"><i class="plate-top"></i><i class="plate-rail"></i><i class="plate-content"></i></span>
+        <span class="plate plate-ink"><i class="plate-top"></i><i class="plate-rail"></i><i class="plate-content"></i></span>
+        <span class="plate plate-cloud"><i class="plate-top"></i><i class="plate-rail"></i><i class="plate-content"></i></span>
+      </div>
+    </section>
+
+    <section class="catalog" aria-labelledby="catalog-title">
+      <div class="catalog-head">
+        <div class="catalog-title">
+          <h2 id="catalog-title">风格库</h2>
+          <p class="result-count" id="result-count" role="status"></p>
+        </div>
+        <label class="search-box" for="search">
+          <span class="search-mark" aria-hidden="true"></span>
+          <span class="sr-only">搜索风格</span>
+          <input id="search" type="search" placeholder="搜索名称或特征" autocomplete="off">
+        </label>
+      </div>
+      <div id="filters" class="filter-bar" role="group" aria-label="筛选风格"></div>
+      <div id="style-cards" class="catalog-grid"></div>
+      <div id="no-results" class="empty" hidden>
+        <strong>未找到匹配的风格</strong>
+        <p>试试其他关键词，或查看全部风格。</p>
+        <button type="button" class="button button-secondary" data-action="reset-filters">查看全部</button>
+      </div>
+      <noscript><p class="empty">请启用 JavaScript 查看风格和进行对比。</p></noscript>
+    </section>
+
+    <footer class="footnote">风格依据 Awesome DESIGN.md 的参考分析。预览使用合成消息。</footer>
+  </main>
+
+  <dialog id="style-dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <script>
+    const catalog = [
+      {
+        "id": "airbnb",
+        "name": "Airbnb",
+        "label": "珊瑚圆卡",
+        "group": "neutral",
+        "note": "粉白消息列表配珊瑚色操作点与圆润卡片，证据区边界柔和。",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#222222",
+        "accent": "#ff385c",
+        "accent2": "#ffd1da",
+        "radius": 16,
+        "density": "balanced",
+        "font": "round",
+        "layout": "grid",
+        "motif": "dots"
+      },
+      {
+        "id": "airtable",
+        "name": "Airtable",
+        "label": "黑白分区",
+        "group": "neutral",
+        "note": "黑色主操作配浅灰表格线，原文区用淡薄荷色区分层级。",
+        "canvas": "#f8fafc",
+        "surface": "#ffffff",
+        "ink": "#181d26",
+        "accent": "#181d26",
+        "accent2": "#a8d8c4",
+        "radius": 14,
+        "density": "roomy",
+        "font": "system",
+        "layout": "grid",
+        "motif": "plain"
+      },
+      {
+        "id": "apple",
+        "name": "Apple",
+        "label": "极简蓝白",
+        "group": "neutral",
+        "note": "冷白与近黑分区搭配克制蓝色选中态，标题留白充足。",
+        "canvas": "#f5f5f7",
+        "surface": "#ffffff",
+        "ink": "#1d1d1f",
+        "accent": "#0066cc",
+        "accent2": "#2997ff",
+        "radius": 12,
+        "density": "roomy",
+        "font": "system",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "binance",
+        "name": "Binance",
+        "label": "暗金高密",
+        "group": "dark",
+        "note": "暗色分层与金黄强调搭配紧凑数字，列表状态对比鲜明。",
+        "canvas": "#0b0e11",
+        "surface": "#1e2329",
+        "ink": "#ffffff",
+        "accent": "#fcd535",
+        "rail": "#0b0e11",
+        "accent2": "#2dbdb6",
+        "radius": 6,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "bmw",
+        "name": "BMW",
+        "label": "蓝线秩序",
+        "group": "neutral",
+        "note": "浅灰底与理性蓝色操作配简洁细线，行距稳健清楚。",
+        "canvas": "#ffffff",
+        "surface": "#fafafa",
+        "ink": "#1a2129",
+        "accent": "#1c69d4",
+        "accent2": "#e22718",
+        "radius": 8,
+        "density": "balanced",
+        "font": "system",
+        "layout": "focus",
+        "motif": "bands"
+      },
+      {
+        "id": "bmw-m",
+        "name": "BMW M",
+        "label": "黑蓝硬朗",
+        "group": "dark",
+        "note": "黑白高对比配蓝色焦点，粗细分明的标题强化界面节奏。",
+        "canvas": "#000000",
+        "surface": "#1a1a1a",
+        "ink": "#ffffff",
+        "accent": "#0066b1",
+        "rail": "#000000",
+        "accent2": "#e22718",
+        "radius": 6,
+        "density": "balanced",
+        "font": "condensed",
+        "layout": "focus",
+        "motif": "plain"
+      },
+      {
+        "id": "bugatti",
+        "name": "Bugatti",
+        "label": "黑白宽字",
+        "group": "dark",
+        "note": "纯黑底与宽字距标题突出留白，控件以细线轻描边界。",
+        "canvas": "#000000",
+        "surface": "#141414",
+        "ink": "#ffffff",
+        "accent": "#c3d9f3",
+        "rail": "#000000",
+        "radius": 0,
+        "density": "roomy",
+        "font": "condensed",
+        "layout": "focus",
+        "motif": "bands"
+      },
+      {
+        "id": "cal",
+        "name": "Cal.com",
+        "label": "黑白轻盈",
+        "group": "neutral",
+        "note": "白灰分层配黑色主操作和蓝色状态点，卡片轮廓轻巧整洁。",
+        "canvas": "#ffffff",
+        "surface": "#f5f5f5",
+        "ink": "#111111",
+        "accent": "#111111",
+        "accent2": "#3b82f6",
+        "radius": 12,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "grid"
+      },
+      {
+        "id": "claude",
+        "name": "Claude",
+        "label": "奶油衬线",
+        "group": "warm",
+        "note": "暖奶油底色配衬线标题与珊瑚强调，内容间距柔和舒展。",
+        "canvas": "#faf9f5",
+        "surface": "#f5f0e8",
+        "ink": "#3d3d3a",
+        "accent": "#cc785c",
+        "accent2": "#e8a55a",
+        "radius": 12,
+        "density": "roomy",
+        "font": "serif",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "clay",
+        "name": "Clay",
+        "label": "柔彩圆角",
+        "group": "warm",
+        "note": "奶油底配粉色与薰衣草色状态，圆角行卡显得活泼亲切。",
+        "canvas": "#fffaf0",
+        "surface": "#faf5e8",
+        "ink": "#0a0a0a",
+        "accent": "#ff4d8b",
+        "accent2": "#b8a4ed",
+        "radius": 18,
+        "density": "balanced",
+        "font": "round",
+        "layout": "grid",
+        "motif": "glow"
+      },
+      {
+        "id": "clickhouse",
+        "name": "ClickHouse",
+        "label": "荧黄网格",
+        "group": "dark",
+        "note": "炭黑面板以荧黄标记焦点，细密网格与硬朗边线强化秩序。",
+        "canvas": "#0a0a0a",
+        "surface": "#1a1a1a",
+        "ink": "#ffffff",
+        "accent": "#faff69",
+        "rail": "#0a0a0a",
+        "accent2": "#e6eb52",
+        "radius": 4,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "cohere",
+        "name": "Cohere",
+        "label": "深绿白底",
+        "group": "editorial",
+        "note": "白底黑字配深绿标题区和暖灰分隔，留白强调清晰层级。",
+        "canvas": "#ffffff",
+        "surface": "#eeece7",
+        "ink": "#212121",
+        "accent": "#003c33",
+        "accent2": "#ff7759",
+        "radius": 10,
+        "density": "balanced",
+        "font": "system",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "coinbase",
+        "name": "Coinbase",
+        "label": "清白蓝点",
+        "group": "neutral",
+        "note": "白色画布与深色文字搭配克制蓝色选中态，圆角细节统一。",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#0a0b0d",
+        "accent": "#0052ff",
+        "accent2": "#a8b8cc",
+        "radius": 16,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "plain"
+      },
+      {
+        "id": "composio",
+        "name": "Composio",
+        "label": "电蓝暗面",
+        "group": "dark",
+        "note": "近黑分层面板以电蓝状态标记提亮，细线营造工程感。",
+        "canvas": "#0f0f0f",
+        "surface": "#181818",
+        "ink": "#ffffff",
+        "accent": "#0007cd",
+        "rail": "#0f0f0f",
+        "accent2": "#00d4ff",
+        "radius": 8,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "glow"
+      },
+      {
+        "id": "cursor",
+        "name": "Cursor",
+        "label": "奶白橙点",
+        "group": "warm",
+        "note": "暖白底色和橙色焦点搭配等宽信息字样，整体安静清晰。",
+        "canvas": "#f7f7f4",
+        "surface": "#fafaf7",
+        "ink": "#26251e",
+        "accent": "#f54e00",
+        "accent2": "#cfcdc4",
+        "radius": 10,
+        "density": "balanced",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "dell-1996",
+        "name": "Dell 1996",
+        "label": "方框旧网",
+        "group": "retro",
+        "note": "黑框、方角与红黄强调构成复古秩序，文字保持朴素清楚。",
+        "canvas": "#ffffff",
+        "surface": "#f5f5f5",
+        "ink": "#000000",
+        "accent": "#e91d2a",
+        "rail": "#000000",
+        "accent2": "#fcc20f",
+        "radius": 0,
+        "density": "dense",
+        "font": "system",
+        "layout": "grid",
+        "motif": "frame"
+      },
+      {
+        "id": "elevenlabs",
+        "name": "ElevenLabs",
+        "label": "柔光浅灰",
+        "group": "editorial",
+        "note": "灰白底色配黑色胶囊操作，薄荷柔彩用于轻量状态提示。",
+        "canvas": "#f5f5f5",
+        "surface": "#ffffff",
+        "ink": "#0c0a09",
+        "accent": "#292524",
+        "accent2": "#a7e5d3",
+        "radius": 14,
+        "density": "roomy",
+        "font": "system",
+        "layout": "stack",
+        "motif": "glow"
+      },
+      {
+        "id": "expo",
+        "name": "Expo",
+        "label": "天蓝留白",
+        "group": "neutral",
+        "note": "白色画面以浅蓝边线和蓝色交互态组织信息，边界清爽轻盈。",
+        "canvas": "#ffffff",
+        "surface": "#fafafa",
+        "ink": "#171717",
+        "accent": "#0d74ce",
+        "accent2": "#47c2ff",
+        "radius": 12,
+        "density": "balanced",
+        "font": "mono",
+        "layout": "split",
+        "motif": "glow"
+      },
+      {
+        "id": "ferrari",
+        "name": "Ferrari",
+        "label": "黑红对比",
+        "group": "dark",
+        "note": "炭黑与白字形成鲜明对比，红色点亮主操作和少量状态。",
+        "canvas": "#181818",
+        "surface": "#303030",
+        "ink": "#ffffff",
+        "accent": "#da291c",
+        "rail": "#181818",
+        "accent2": "#fff200",
+        "radius": 6,
+        "density": "roomy",
+        "font": "condensed",
+        "layout": "focus",
+        "motif": "bands"
+      },
+      {
+        "id": "figma",
+        "name": "Figma",
+        "label": "彩块轻边",
+        "group": "vivid",
+        "note": "黑白主体配柔和粉紫色块区分状态，卡片边线规整轻量。",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f5",
+        "ink": "#000000",
+        "accent": "#000000",
+        "accent2": "#c5b0f4",
+        "radius": 12,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "bands"
+      },
+      {
+        "id": "framer",
+        "name": "Framer",
+        "label": "紫辉暗面",
+        "group": "dark",
+        "note": "深色底配白色按钮与紫色光感强调，分层面板轮廓利落。",
+        "canvas": "#090909",
+        "surface": "#141414",
+        "ink": "#ffffff",
+        "accent": "#ffffff",
+        "rail": "#090909",
+        "accent2": "#6a4cf5",
+        "radius": 16,
+        "density": "balanced",
+        "font": "system",
+        "layout": "focus",
+        "motif": "glow"
+      },
+      {
+        "id": "hashicorp",
+        "name": "HashiCorp",
+        "label": "黑灰分层",
+        "group": "dark",
+        "note": "黑灰分层配蓝紫状态色，密集信息由细边线稳定层级。",
+        "canvas": "#000000",
+        "surface": "#15181e",
+        "ink": "#ffffff",
+        "accent": "#2b89ff",
+        "rail": "#000000",
+        "accent2": "#7b42bc",
+        "radius": 8,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "hp",
+        "name": "HP",
+        "label": "蓝白方卡",
+        "group": "neutral",
+        "note": "白灰卡片搭配蓝色操作态与规整边界，内容清爽易扫。",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#202020",
+        "accent": "#024ad8",
+        "accent2": "#c9e0fc",
+        "radius": 10,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "bands"
+      },
+      {
+        "id": "ibm",
+        "name": "IBM",
+        "label": "直角蓝白",
+        "group": "neutral",
+        "note": "方角网格搭配蓝色主操作，紧凑的行距便于扫读。",
+        "canvas": "#ffffff",
+        "surface": "#f4f4f4",
+        "ink": "#161616",
+        "accent": "#0f62fe",
+        "accent2": "#e0e0e0",
+        "radius": 0,
+        "density": "dense",
+        "font": "system",
+        "layout": "grid",
+        "motif": "grid"
+      },
+      {
+        "id": "intercom",
+        "name": "Intercom",
+        "label": "暖灰浮层",
+        "group": "warm",
+        "note": "暖灰底托起白色内容面板，黑色操作与蓝色链接形成克制对比。",
+        "canvas": "#f5f1ec",
+        "surface": "#ffffff",
+        "ink": "#111111",
+        "accent": "#111111",
+        "accent2": "#0007cb",
+        "radius": 14,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "bands"
+      },
+      {
+        "id": "kraken",
+        "name": "Kraken",
+        "label": "紫线表格",
+        "group": "neutral",
+        "note": "白底紫色操作态配紧凑细表线，数值和辅助信息清楚分层。",
+        "canvas": "#ffffff",
+        "surface": "#f8f8fa",
+        "ink": "#101114",
+        "accent": "#7132f5",
+        "accent2": "#5741d8",
+        "radius": 10,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "lamborghini",
+        "name": "Lamborghini",
+        "label": "金点黑底",
+        "group": "dark",
+        "note": "纯黑界面用金色焦点和窄体字样点亮层级，边线干净锐利。",
+        "canvas": "#000000",
+        "surface": "#181818",
+        "ink": "#ffffff",
+        "accent": "#ffc000",
+        "rail": "#000000",
+        "accent2": "#29abe2",
+        "radius": 2,
+        "density": "roomy",
+        "font": "condensed",
+        "layout": "focus",
+        "motif": "bands"
+      },
+      {
+        "id": "linear.app",
+        "name": "Linear",
+        "label": "靛蓝密行",
+        "group": "dark",
+        "note": "近黑背景配靛蓝选中态，细分隔与紧凑行高显得精密高效。",
+        "canvas": "#010102",
+        "surface": "#18191d",
+        "ink": "#f7f8f8",
+        "accent": "#5e6ad2",
+        "rail": "#010102",
+        "accent2": "#828fff",
+        "radius": 8,
+        "density": "dense",
+        "font": "system",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "lovable",
+        "name": "Lovable",
+        "label": "奶油留白",
+        "group": "warm",
+        "note": "奶油白底配炭黑文字和同色主操作，宽松间距保留纸感。",
+        "canvas": "#f7f4ed",
+        "surface": "#fcfbf8",
+        "ink": "#1c1c1c",
+        "accent": "#1c1c1c",
+        "accent2": "#3b82f6",
+        "radius": 12,
+        "density": "roomy",
+        "font": "system",
+        "layout": "split",
+        "motif": "plain"
+      },
+      {
+        "id": "mastercard",
+        "name": "Mastercard",
+        "label": "石色圆角",
+        "group": "warm",
+        "note": "柔和石色底与大圆角形成温暖层次，橙红点缀适度醒目。",
+        "canvas": "#f3f0ee",
+        "surface": "#fcfbfa",
+        "ink": "#141413",
+        "accent": "#f79e1b",
+        "accent2": "#eb001b",
+        "radius": 20,
+        "density": "roomy",
+        "font": "round",
+        "layout": "stack",
+        "motif": "dots"
+      },
+      {
+        "id": "meta",
+        "name": "Meta",
+        "label": "蓝白柔角",
+        "group": "neutral",
+        "note": "纯白画布搭配蓝色主操作与浅灰分区，圆角统一柔和。",
+        "canvas": "#ffffff",
+        "surface": "#f1f4f7",
+        "ink": "#0a1317",
+        "accent": "#0064e0",
+        "accent2": "#a121ce",
+        "radius": 18,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "bands"
+      },
+      {
+        "id": "minimax",
+        "name": "MiniMax",
+        "label": "珊瑚洋红",
+        "group": "vivid",
+        "note": "白灰层级配珊瑚与洋红状态块，强调色区分明确而克制。",
+        "canvas": "#ffffff",
+        "surface": "#f7f8fa",
+        "ink": "#0a0a0a",
+        "accent": "#ff5530",
+        "accent2": "#ea5ec1",
+        "radius": 12,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "glow"
+      },
+      {
+        "id": "mintlify",
+        "name": "Mintlify",
+        "label": "薄荷细字",
+        "group": "neutral",
+        "note": "薄荷选中态配等宽细字和清晰分隔，界面层次轻快易读。",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#0a0a0a",
+        "accent": "#00d4a4",
+        "rail": "#ffffff",
+        "accent2": "#87a8c8",
+        "radius": 10,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "miro",
+        "name": "Miro",
+        "label": "黄蓝轻快",
+        "group": "vivid",
+        "note": "白底用黄色与蓝色细节区分状态，圆角行卡排布轻快。",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#1c1c1e",
+        "accent": "#ffd02f",
+        "accent2": "#4262ff",
+        "radius": 16,
+        "density": "balanced",
+        "font": "round",
+        "layout": "grid",
+        "motif": "dots"
+      },
+      {
+        "id": "mistral.ai",
+        "name": "Mistral AI",
+        "label": "日落纸白",
+        "group": "warm",
+        "note": "米白底色与橙金强调形成暖调，衬线标题和细线便于阅读。",
+        "canvas": "#ffffff",
+        "surface": "#fff8e0",
+        "ink": "#1f1f1f",
+        "accent": "#fa520f",
+        "accent2": "#ffd900",
+        "radius": 10,
+        "density": "roomy",
+        "font": "serif",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "mongodb",
+        "name": "MongoDB",
+        "label": "深海荧绿",
+        "group": "dark",
+        "note": "深青侧栏配白色收件列表，荧绿点亮选中项与主操作",
+        "canvas": "#ffffff",
+        "surface": "#f9fbfa",
+        "ink": "#001e2b",
+        "accent": "#00ed64",
+        "rail": "#001e2b",
+        "accent2": "#003d4f",
+        "radius": 12,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "grid"
+      },
+      {
+        "id": "nike",
+        "name": "Nike",
+        "label": "运动极简",
+        "group": "editorial",
+        "note": "黑白高对比压低装饰，用粗标题突出收件主题",
+        "canvas": "#ffffff",
+        "surface": "#f5f5f5",
+        "ink": "#111111",
+        "accent": "#111111",
+        "rail": "#111111",
+        "accent2": "#d30005",
+        "radius": 16,
+        "density": "dense",
+        "font": "condensed",
+        "layout": "grid",
+        "motif": "plain"
+      },
+      {
+        "id": "nintendo-2001",
+        "name": "Nintendo 2001",
+        "label": "千禧机甲",
+        "group": "retro",
+        "note": "蓝紫金属色板搭配细框分隔，红色标记待处理状态",
+        "canvas": "#7a8aba",
+        "surface": "#ffffff",
+        "ink": "#21242e",
+        "accent": "#e60012",
+        "rail": "#21242e",
+        "accent2": "#ecab37",
+        "radius": 6,
+        "density": "balanced",
+        "font": "condensed",
+        "layout": "grid",
+        "motif": "frame"
+      },
+      {
+        "id": "notion",
+        "name": "Notion",
+        "label": "便签紫彩",
+        "group": "vivid",
+        "note": "白底紫色导航与柔和彩签，事项类型一目了然",
+        "canvas": "#ffffff",
+        "surface": "#fafaf9",
+        "ink": "#1a1a1a",
+        "accent": "#5645d4",
+        "rail": "#0a1530",
+        "accent2": "#d9f3e1",
+        "radius": 12,
+        "density": "roomy",
+        "font": "system",
+        "layout": "grid",
+        "motif": "dots"
+      },
+      {
+        "id": "nvidia",
+        "name": "NVIDIA",
+        "label": "工程锐角",
+        "group": "vivid",
+        "note": "黑白工程网格配荧绿焦点，字段证据使用细线分组",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#000000",
+        "accent": "#76b900",
+        "rail": "#000000",
+        "accent2": "#bff230",
+        "radius": 2,
+        "density": "dense",
+        "font": "system",
+        "layout": "grid",
+        "motif": "plain"
+      },
+      {
+        "id": "ollama",
+        "name": "Ollama",
+        "label": "文档圆简",
+        "group": "neutral",
+        "note": "纸白大留白搭配大字标题，原文卡用轻量边界承载",
+        "canvas": "#ffffff",
+        "surface": "#fafafa",
+        "ink": "#000000",
+        "accent": "#000000",
+        "accent2": "#e5e5e5",
+        "radius": 20,
+        "density": "roomy",
+        "font": "round",
+        "layout": "focus",
+        "motif": "plain"
+      },
+      {
+        "id": "opencode.ai",
+        "name": "OpenCode",
+        "label": "终端等宽",
+        "group": "retro",
+        "note": "暖白画布配等宽字段标签，细框分隔收件列表与证据区",
+        "canvas": "#fdfcfc",
+        "surface": "#f1eeee",
+        "ink": "#201d1d",
+        "accent": "#007aff",
+        "rail": "#201d1d",
+        "accent2": "#30d158",
+        "radius": 4,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "frame"
+      },
+      {
+        "id": "pinterest",
+        "name": "Pinterest",
+        "label": "瀑布暖红",
+        "group": "warm",
+        "note": "暖白圆角卡与红色行动点，方形条目旁清楚展示原文依据",
+        "canvas": "#ffffff",
+        "surface": "#fbfbf9",
+        "ink": "#000000",
+        "accent": "#e60023",
+        "accent2": "#f6f6f3",
+        "radius": 16,
+        "density": "roomy",
+        "font": "round",
+        "layout": "grid",
+        "motif": "bands"
+      },
+      {
+        "id": "playstation",
+        "name": "PlayStation",
+        "label": "蓝黑章节",
+        "group": "dark",
+        "note": "黑白分区搭配蓝色焦点标记，收件与证据视图层次分明",
+        "canvas": "#ffffff",
+        "surface": "#f5f7fa",
+        "ink": "#121314",
+        "accent": "#0070d1",
+        "rail": "#000000",
+        "accent2": "#53b1ff",
+        "radius": 12,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "bands"
+      },
+      {
+        "id": "posthog",
+        "name": "PostHog",
+        "label": "奶油趣味",
+        "group": "warm",
+        "note": "奶油底配橙色主操作和彩点标签，列表状态易于区分",
+        "canvas": "#eeefe9",
+        "surface": "#ffffff",
+        "ink": "#23251d",
+        "accent": "#f7a501",
+        "accent2": "#d9eddf",
+        "radius": 8,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "dots"
+      },
+      {
+        "id": "raycast",
+        "name": "Raycast",
+        "label": "命令深夜",
+        "group": "dark",
+        "note": "近黑主画布配细线边框，以蓝色点亮当前项与主操作",
+        "canvas": "#07080a",
+        "surface": "#101111",
+        "ink": "#f4f4f6",
+        "accent": "#57c1ff",
+        "rail": "#0d0d0d",
+        "accent2": "#242728",
+        "radius": 10,
+        "density": "dense",
+        "font": "system",
+        "layout": "focus",
+        "motif": "grid"
+      },
+      {
+        "id": "renault",
+        "name": "Renault",
+        "label": "阳光黄页",
+        "group": "neutral",
+        "note": "明亮白底以日光黄强调选中项，表格线条简洁克制",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#000000",
+        "accent": "#ffed00",
+        "rail": "#111111",
+        "accent2": "#c4c4c4",
+        "radius": 4,
+        "density": "dense",
+        "font": "condensed",
+        "layout": "split",
+        "motif": "plain"
+      },
+      {
+        "id": "replicate",
+        "name": "Replicate",
+        "label": "实验暖橙",
+        "group": "warm",
+        "note": "骨白画布配等宽字段标签，橙色只强调主操作",
+        "canvas": "#f9f7f3",
+        "surface": "#ffffff",
+        "ink": "#202020",
+        "accent": "#ea2804",
+        "rail": "#202020",
+        "accent2": "#f3f0e8",
+        "radius": 10,
+        "density": "balanced",
+        "font": "mono",
+        "layout": "split",
+        "motif": "frame"
+      },
+      {
+        "id": "resend",
+        "name": "Resend",
+        "label": "黑底衬线",
+        "group": "dark",
+        "note": "黑底衬线标题结合微弱光晕，细线分隔原文和字段组",
+        "canvas": "#000000",
+        "surface": "#0a0a0c",
+        "ink": "#fcfdff",
+        "accent": "#ff801f",
+        "rail": "#06060a",
+        "accent2": "#101012",
+        "radius": 12,
+        "density": "roomy",
+        "font": "serif",
+        "layout": "split",
+        "motif": "glow"
+      },
+      {
+        "id": "revolut",
+        "name": "Revolut",
+        "label": "金融钴蓝",
+        "group": "dark",
+        "note": "深色工作区以钴蓝标出主操作，圆角卡片承载原文与字段依据",
+        "canvas": "#000000",
+        "surface": "#16181a",
+        "ink": "#ffffff",
+        "accent": "#494fdf",
+        "rail": "#0a0a0a",
+        "accent2": "#00a87e",
+        "radius": 16,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "glow"
+      },
+      {
+        "id": "runwayml",
+        "name": "Runway",
+        "label": "电影暗幕",
+        "group": "dark",
+        "note": "暗色主画布压低装饰，单张原文与字段卡成为视觉焦点",
+        "canvas": "#000000",
+        "surface": "#1a1a1a",
+        "ink": "#ffffff",
+        "accent": "#767d88",
+        "rail": "#030303",
+        "accent2": "#27272a",
+        "radius": 8,
+        "density": "roomy",
+        "font": "system",
+        "layout": "grid",
+        "motif": "plain"
+      },
+      {
+        "id": "sanity",
+        "name": "Sanity",
+        "label": "夜航信号",
+        "group": "dark",
+        "note": "纯黑面板用珊瑚主按钮与电蓝状态构成清晰信号",
+        "canvas": "#0b0b0b",
+        "surface": "#212121",
+        "ink": "#ffffff",
+        "accent": "#f36458",
+        "rail": "#000000",
+        "accent2": "#0052ef",
+        "radius": 6,
+        "density": "dense",
+        "font": "mono",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "sentry",
+        "name": "Sentry",
+        "label": "紫夜荧光",
+        "group": "dark",
+        "note": "紫色深底配荧光状态点，卡片边角与间距更显活泼",
+        "canvas": "#150f23",
+        "surface": "#1f1633",
+        "ink": "#ffffff",
+        "accent": "#c2ef4e",
+        "rail": "#150f23",
+        "accent2": "#fa7faa",
+        "radius": 12,
+        "density": "balanced",
+        "font": "round",
+        "layout": "grid",
+        "motif": "glow"
+      },
+      {
+        "id": "shopify",
+        "name": "Shopify",
+        "label": "薄荷双面",
+        "group": "neutral",
+        "note": "奶油画布与深色导航并置，薄荷绿标记当前项和主操作",
+        "canvas": "#fbfbf5",
+        "surface": "#ffffff",
+        "ink": "#111111",
+        "accent": "#c1fbd4",
+        "rail": "#1e2c31",
+        "accent2": "#d4f9e0",
+        "radius": 12,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "bands"
+      },
+      {
+        "id": "slack",
+        "name": "Slack",
+        "label": "茄紫协作",
+        "group": "vivid",
+        "note": "深紫导航与暖白内容相接，选中入口用浅紫提亮。",
+        "canvas": "#ffffff",
+        "surface": "#f4ede4",
+        "ink": "#1d1d1d",
+        "accent": "#4a154b",
+        "rail": "#4a154b",
+        "accent2": "#f9f0ff",
+        "radius": 16,
+        "density": "roomy",
+        "font": "round",
+        "layout": "split",
+        "motif": "bands"
+      },
+      {
+        "id": "spacex",
+        "name": "SpaceX",
+        "label": "深空航迹",
+        "group": "dark",
+        "note": "黑白界面压低装饰，紧凑标签突出待办标题和处理进度",
+        "canvas": "#0a0a0a",
+        "surface": "#000000",
+        "ink": "#ffffff",
+        "accent": "#ffffff",
+        "rail": "#000000",
+        "accent2": "#3a3a3f",
+        "radius": 2,
+        "density": "dense",
+        "font": "condensed",
+        "layout": "split",
+        "motif": "frame"
+      },
+      {
+        "id": "spotify",
+        "name": "Spotify",
+        "label": "声场墨绿",
+        "group": "dark",
+        "note": "炭黑导航和圆角控件突出收件清单，绿色标出当前分类",
+        "canvas": "#121212",
+        "surface": "#181818",
+        "ink": "#ffffff",
+        "accent": "#1ed760",
+        "rail": "#121212",
+        "accent2": "#1f1f1f",
+        "radius": 20,
+        "density": "dense",
+        "font": "round",
+        "layout": "grid",
+        "motif": "plain"
+      },
+      {
+        "id": "starbucks",
+        "name": "Starbucks",
+        "label": "咖啡绿意",
+        "group": "warm",
+        "note": "暖白卡片配深绿导航，金色仅点亮状态小标签",
+        "canvas": "#f2f0eb",
+        "surface": "#edebe9",
+        "ink": "#1e3932",
+        "accent": "#006241",
+        "rail": "#1e3932",
+        "accent2": "#cba258",
+        "radius": 12,
+        "density": "roomy",
+        "font": "system",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "stripe",
+        "name": "Stripe",
+        "label": "靛蓝光网",
+        "group": "vivid",
+        "note": "浅色面板配靛蓝焦点光带，字段分组清楚、证据卡醒目",
+        "canvas": "#ffffff",
+        "surface": "#f6f9fc",
+        "ink": "#0d253d",
+        "accent": "#533afd",
+        "rail": "#1c1e54",
+        "accent2": "#f96bee",
+        "radius": 10,
+        "density": "balanced",
+        "font": "system",
+        "layout": "focus",
+        "motif": "glow"
+      },
+      {
+        "id": "supabase",
+        "name": "Supabase",
+        "label": "翡翠控制台",
+        "group": "neutral",
+        "note": "白色面板和翡翠主操作并行呈现，列表保留细密技术标签",
+        "canvas": "#ffffff",
+        "surface": "#fafafa",
+        "ink": "#171717",
+        "accent": "#3ecf8e",
+        "rail": "#1c1c1c",
+        "accent2": "#6b01c2",
+        "radius": 10,
+        "density": "dense",
+        "font": "system",
+        "layout": "split",
+        "motif": "grid"
+      },
+      {
+        "id": "superhuman",
+        "name": "Superhuman",
+        "label": "靛紫聚焦",
+        "group": "editorial",
+        "note": "前置暖白证据区，配靛色导航与淡紫引文背景。",
+        "canvas": "#ffffff",
+        "surface": "#fafaf8",
+        "ink": "#292827",
+        "accent": "#1b1938",
+        "rail": "#0e0c1f",
+        "accent2": "#c9b4fa",
+        "radius": 8,
+        "density": "roomy",
+        "font": "system",
+        "layout": "focus",
+        "motif": "bands"
+      },
+      {
+        "id": "tesla",
+        "name": "Tesla",
+        "label": "极简钴蓝",
+        "group": "neutral",
+        "note": "留白画布与单一蓝色操作并行，弱化边框强化原文内容",
+        "canvas": "#ffffff",
+        "surface": "#f7f7f7",
+        "ink": "#171717",
+        "accent": "#3e6ae1",
+        "rail": "#ffffff",
+        "accent2": "#e5e5e5",
+        "radius": 4,
+        "density": "roomy",
+        "font": "system",
+        "layout": "focus",
+        "motif": "plain"
+      },
+      {
+        "id": "theverge",
+        "name": "The Verge",
+        "label": "荧薄荷潮",
+        "group": "dark",
+        "note": "深色纵向收件列表以薄荷边线标记条目，当前项由紫色点亮",
+        "canvas": "#131313",
+        "surface": "#2d2d2d",
+        "ink": "#ffffff",
+        "accent": "#3cffd0",
+        "rail": "#131313",
+        "accent2": "#5200ff",
+        "radius": 20,
+        "density": "dense",
+        "font": "condensed",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "together.ai",
+        "name": "Together AI",
+        "label": "三色光带",
+        "group": "vivid",
+        "note": "黑色标题栏和浅色内容分区，三色渐层标记当前焦点",
+        "canvas": "#ffffff",
+        "surface": "#f5f5f7",
+        "ink": "#000000",
+        "accent": "#fc4c02",
+        "rail": "#010120",
+        "accent2": "#ef2cc1",
+        "radius": 4,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "glow"
+      },
+      {
+        "id": "uber",
+        "name": "Uber",
+        "label": "黑白胶囊",
+        "group": "neutral",
+        "note": "黑白双色界面配胶囊控件，统一收件筛选与提交动作",
+        "canvas": "#ffffff",
+        "surface": "#efefef",
+        "ink": "#000000",
+        "accent": "#000000",
+        "rail": "#000000",
+        "accent2": "#5e5e5e",
+        "radius": 18,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "plain"
+      },
+      {
+        "id": "vercel",
+        "name": "Vercel",
+        "label": "渐变工程",
+        "group": "neutral",
+        "note": "黑白工具页配等宽技术标签与微型渐层，突出字段状态",
+        "canvas": "#ffffff",
+        "surface": "#fafafa",
+        "ink": "#171717",
+        "accent": "#0070f3",
+        "rail": "#171717",
+        "accent2": "#00dfd8",
+        "radius": 4,
+        "density": "dense",
+        "font": "mono",
+        "layout": "grid",
+        "motif": "glow"
+      },
+      {
+        "id": "vodafone",
+        "name": "Vodafone",
+        "label": "猩红标题",
+        "group": "vivid",
+        "note": "白色内容页以猩红主操作和醒目标题建立视觉焦点",
+        "canvas": "#ffffff",
+        "surface": "#f2f2f2",
+        "ink": "#25282b",
+        "accent": "#e60000",
+        "rail": "#25282b",
+        "accent2": "#bebebe",
+        "radius": 12,
+        "density": "balanced",
+        "font": "condensed",
+        "layout": "stack",
+        "motif": "bands"
+      },
+      {
+        "id": "voltagent",
+        "name": "VoltAgent",
+        "label": "电绿终端",
+        "group": "dark",
+        "note": "近黑终端面板与电绿状态并用，形成紧凑工作区",
+        "canvas": "#101010",
+        "surface": "#1a1a1a",
+        "ink": "#f2f2f2",
+        "accent": "#00d992",
+        "rail": "#101010",
+        "accent2": "#3d3a39",
+        "radius": 8,
+        "density": "dense",
+        "font": "mono",
+        "layout": "grid",
+        "motif": "grid"
+      },
+      {
+        "id": "warp",
+        "name": "Warp",
+        "label": "暖炭终端",
+        "group": "dark",
+        "note": "暖炭底色配克制分割线，等宽标签突出原文和任务字段",
+        "canvas": "#2b2622",
+        "surface": "#383330",
+        "ink": "#f7f5f0",
+        "accent": "#f7f5f0",
+        "rail": "#201d1d",
+        "accent2": "#c9c0ad",
+        "radius": 4,
+        "density": "dense",
+        "font": "mono",
+        "layout": "focus",
+        "motif": "plain"
+      },
+      {
+        "id": "webflow",
+        "name": "Webflow",
+        "label": "彩序组件",
+        "group": "vivid",
+        "note": "清晰白色组件网格以紫蓝色强调交互，色彩辅助分类",
+        "canvas": "#ffffff",
+        "surface": "#ffffff",
+        "ink": "#080808",
+        "accent": "#7a3dff",
+        "rail": "#080808",
+        "accent2": "#00d722",
+        "radius": 8,
+        "density": "balanced",
+        "font": "system",
+        "layout": "grid",
+        "motif": "dots"
+      },
+      {
+        "id": "wired",
+        "name": "WIRED",
+        "label": "窄衬线刊",
+        "group": "editorial",
+        "note": "杂志式窄衬线标题搭配规整内容栏和克制蓝色链接",
+        "canvas": "#ffffff",
+        "surface": "#f5f5f5",
+        "ink": "#000000",
+        "accent": "#057dbc",
+        "rail": "#000000",
+        "accent2": "#e0e0e0",
+        "radius": 0,
+        "density": "roomy",
+        "font": "serif",
+        "layout": "stack",
+        "motif": "plain"
+      },
+      {
+        "id": "wise",
+        "name": "Wise",
+        "label": "浅绿卡片",
+        "group": "neutral",
+        "note": "浅绿画布与白色圆角卡片搭配，亮绿标示可执行事项",
+        "canvas": "#e8ebe6",
+        "surface": "#ffffff",
+        "ink": "#0e0f0c",
+        "accent": "#9fe870",
+        "rail": "#163300",
+        "accent2": "#2ead4b",
+        "radius": 18,
+        "density": "roomy",
+        "font": "system",
+        "layout": "grid",
+        "motif": "plain"
+      },
+      {
+        "id": "x.ai",
+        "name": "xAI",
+        "label": "黑夜日暮",
+        "group": "dark",
+        "note": "近黑画布用白色轮廓控件与日暮渐色点缀焦点",
+        "canvas": "#0a0a0a",
+        "surface": "#191919",
+        "ink": "#ffffff",
+        "accent": "#ffffff",
+        "rail": "#0a0a0a",
+        "accent2": "#ff7a17",
+        "radius": 20,
+        "density": "balanced",
+        "font": "mono",
+        "layout": "focus",
+        "motif": "glow"
+      },
+      {
+        "id": "zapier",
+        "name": "Zapier",
+        "label": "奶油自动",
+        "group": "warm",
+        "note": "暖奶油画布配深墨正文，橙色强调主操作与提交状态",
+        "canvas": "#fffefb",
+        "surface": "#f8f4f0",
+        "ink": "#201515",
+        "accent": "#ff4f00",
+        "rail": "#2f2a26",
+        "accent2": "#f8f4f0",
+        "radius": 10,
+        "density": "balanced",
+        "font": "system",
+        "layout": "split",
+        "motif": "bands"
+      }
+    ];
+
+    const groups = new Map([
+      ["all", "全部"], ["shortlist", "工作台推荐"], ["neutral", "清爽浅色"], ["dark", "深色界面"],
+      ["warm", "暖色纸感"], ["vivid", "鲜明色块"], ["editorial", "强排版"], ["retro", "复古界面"],
+    ]);
+    const shortlist = new Map([
+      ["airtable", "表格线与分区便于扫读来源、状态和时间。"],
+      ["linear.app", "紧凑的双栏适合同时核对原文与待办。"],
+      ["slack", "独立的导航色块让收件箱与复核入口更醒目。"],
+      ["ibm", "方角、细线和高对比操作适合标准化表单。"],
+      ["superhuman", "原文证据靠前，适合逐条复核消息。"],
+      ["claude", "暖白背景和衬线标题适合阅读长原文。"],
+    ]);
+    const styles = new Map(catalog.map((entry) => [entry.id, entry]));
+    const featured = Array.from(shortlist.keys(), (id) => styles.get(id)).filter(Boolean);
+    const options = [...featured, ...catalog.filter((entry) => !shortlist.has(entry.id))];
+    const maxCompare = 2;
+    const storageKey = "message-workbench.p3.style-choice.v1";
+
+    const ui = {
+      compare: document.getElementById("compare-trigger"),
+      count: document.getElementById("compare-count"),
+      chosen: document.getElementById("chosen-trigger"),
+      search: document.getElementById("search"),
+      filters: document.getElementById("filters"),
+      cards: document.getElementById("style-cards"),
+      results: document.getElementById("result-count"),
+      empty: document.getElementById("no-results"),
+      dialog: document.getElementById("style-dialog"),
+      notice: document.getElementById("notice"),
+    };
+    const state = {
+      group: "all", compared: new Set(), chosen: readChoice(),
+      dialog: null, lastFocus: null, noticeTimeout: 0,
+    };
+
+    function readChoice() {
+      try {
+        const id = localStorage.getItem(storageKey);
+        return styles.has(id) ? id : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function rememberChoice() {
+      try {
+        if (state.chosen) localStorage.setItem(storageKey, state.chosen);
+        else localStorage.removeItem(storageKey);
+      } catch {
+        // The selection remains usable in memory when storage is unavailable.
+      }
+    }
+
+    function escapeHTML(value) {
+      const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+      return String(value).replace(/[&<>"']/g, (character) => entities[character]);
+    }
+
+    function luminance(hex) {
+      const rgb = hex.slice(1).match(/../g).map((pair) => parseInt(pair, 16) / 255);
+      const [red, green, blue] = rgb.map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    }
+
+    function contrast(color, background) {
+      const values = [luminance(color), luminance(background)].sort((a, b) => b - a);
+      return (values[0] + 0.05) / (values[1] + 0.05);
+    }
+
+    function foreground(background, preferred) {
+      if (preferred && contrast(preferred, background) >= 4.5) return preferred;
+      return contrast("#ffffff", background) > contrast("#000000", background) ? "#ffffff" : "#000000";
+    }
+
+    function sampleVariables(entry) {
+      const rail = entry.rail ?? entry.canvas;
+      const accent2 = entry.accent2 ?? entry.accent;
+      const ink = foreground(entry.surface, entry.ink);
+      const muted = foreground(entry.surface, luminance(entry.surface) < 0.23 ? "#b7bfd1" : "#515b6f");
+      const navActive = [entry.accent, accent2, foreground(rail)].find((color) => contrast(color, rail) >= 2);
+      return [
+        `--sample-canvas:${entry.canvas}`, `--sample-panel:${entry.surface}`, `--sample-ink:${ink}`,
+        `--sample-accent:${entry.accent}`, `--sample-accent-two:${accent2}`, `--sample-rail:${rail}`,
+        `--sample-muted:${muted}`, `--sample-nav-ink:${foreground(rail, entry.ink)}`,
+        `--sample-nav-active:${navActive}`, `--sample-on-nav-active:${foreground(navActive)}`,
+        `--sample-on-accent:${foreground(entry.accent)}`, `--sample-radius:${entry.radius}px`,
+        "--sample-line:color-mix(in srgb, var(--sample-ink) 20%, var(--sample-panel))",
+        "--sample-selected:color-mix(in srgb, var(--sample-accent) 11%, var(--sample-panel))",
+        "--sample-evidence:color-mix(in srgb, var(--sample-accent-two) 10%, var(--sample-panel))",
+        "--sample-decoration:color-mix(in srgb, var(--sample-accent-two) 27%, var(--sample-canvas))",
+      ].join(";");
+    }
+
+    function specimen(entry, expanded = false) {
+      const classes = ["specimen", `layout-${entry.layout}`, `font-${entry.font}`, `density-${entry.density}`, `motif-${entry.motif}`];
+      if (expanded) classes.push("specimen-expanded");
+      const description = expanded
+        ? 'role="img" aria-label="工作台样例：发布工作区收件箱含发布构建跟进、会议行动项和个人预约。当前待办的原文证据为请林宁在 18 点前核对发布构建，截止时间 18 点，操作为完成待办。"'
+        : 'aria-hidden="true"';
+      return `
+        <div class="${classes.join(" ")}" style="${sampleVariables(entry)}" ${description}>
+          <div class="sample-frame">
+            <div class="sample-window">
+              <div class="sample-header">
+                <span class="sample-brand"><i class="sample-logo"></i>发布工作区</span>
+                <span class="sample-tz">Asia/Shanghai</span>
+              </div>
+              <div class="sample-main">
+                <div class="sample-nav">
+                  <span class="sample-nav-active">收件箱</span><span>待复核</span><span>待办</span><span>通知</span><span>日程</span>
+                </div>
+                <div class="sample-list">
+                  <strong class="sample-section-heading">收件箱</strong>
+                  <div class="sample-rows">
+                    <div class="sample-item current"><strong>发布构建跟进</strong><span>企微 · 待办</span></div>
+                    <div class="sample-item"><strong>会议行动项</strong><span>网页 · 待复核</span></div>
+                    <div class="sample-item"><strong>个人预约</strong><span>微信 · 日程</span></div>
+                  </div>
+                </div>
+                <div class="sample-detail">
+                  <strong class="sample-section-heading">原文证据</strong>
+                  <span class="sample-state">待处理</span>
+                  <span class="sample-quote">“请林宁在 18:00 前核对发布构建。”</span>
+                  <span class="sample-field">截止时间 <strong>18:00</strong></span>
+                  <span class="sample-action">完成待办</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function compareButton(entry) {
+      return `<button type="button" class="button button-secondary compare-toggle" data-action="toggle-compare" data-id="${entry.id}" aria-pressed="false">
+        <span class="toggle-mark" aria-hidden="true">+</span><span class="toggle-label">加入对比</span>
+      </button>`;
+    }
+
+    function card(entry) {
+      return `
+        <article class="style-card" data-card="${entry.id}" aria-labelledby="style-${entry.id}">
+          ${specimen(entry)}
+          <div class="card-copy">
+            <div class="card-title">
+              <h3 id="style-${entry.id}">${escapeHTML(entry.label)}</h3>
+              <span class="reference-name" lang="en">${escapeHTML(entry.name)}</span>
+              <span class="card-badges">
+                ${shortlist.has(entry.id) ? '<span class="shortlist-flag">推荐</span>' : ""}
+                <span class="pick-flag" hidden>已暂选</span>
+              </span>
+            </div>
+            <p class="card-note">${escapeHTML(entry.note)}</p>
+          </div>
+          <div class="card-footer">
+            <button type="button" class="button open-style" data-action="open-style" data-id="${entry.id}" aria-label="查看 ${escapeHTML(entry.label)} 的大图">查看大图 <span class="arrow" aria-hidden="true">↗</span></button>
+            ${compareButton(entry)}
+          </div>
+        </article>`;
+    }
+
+    function belongs(entry, group) {
+      return group === "all" || (group === "shortlist" ? shortlist.has(entry.id) : group === entry.group);
+    }
+
+    function renderFilters() {
+      ui.filters.innerHTML = Array.from(groups, ([id, label]) => {
+        const count = options.filter((entry) => belongs(entry, id)).length;
+        return `<button type="button" class="button filter" data-action="filter" data-id="${id}" aria-pressed="${id === state.group}">${label} <span class="filter-count">${count}</span></button>`;
+      }).join("");
+    }
+
+    function renderCatalog() {
+      const query = ui.search.value.normalize("NFKC").trim().toLowerCase();
+      const terms = query.split(/\s+/).filter(Boolean);
+      const matches = options.filter((entry) => {
+        const searchable = [entry.id, entry.name, entry.label, entry.note, groups.get(entry.group)].join(" ").normalize("NFKC").toLowerCase();
+        return belongs(entry, state.group) && terms.every((term) => searchable.includes(term));
+      });
+      ui.cards.innerHTML = matches.map(card).join("");
+      ui.results.textContent = matches.length === options.length ? `${matches.length} 种风格` : `显示 ${matches.length} / ${options.length} 种`;
+      ui.empty.hidden = matches.length !== 0;
+      for (const button of ui.filters.querySelectorAll("button")) {
+        button.setAttribute("aria-pressed", button.dataset.id === state.group);
+      }
+      syncControls();
+    }
+
+    function syncControls() {
+      const chosen = styles.get(state.chosen);
+      ui.compare.disabled = state.compared.size === 0;
+      ui.count.textContent = `${state.compared.size} / ${maxCompare}`;
+      ui.chosen.hidden = !chosen;
+      if (chosen) ui.chosen.textContent = `已暂选 · ${chosen.label}`;
+
+      for (const container of ui.cards.querySelectorAll("[data-card]")) {
+        const isChosen = container.dataset.card === state.chosen;
+        container.classList.toggle("is-chosen", isChosen);
+        container.querySelector(".pick-flag").hidden = !isChosen;
+      }
+      for (const button of document.querySelectorAll('[data-action="toggle-compare"]')) {
+        const compared = state.compared.has(button.dataset.id);
+        const label = styles.get(button.dataset.id).label;
+        if (button.hasAttribute("data-remove")) {
+          button.setAttribute("aria-label", `将 ${label} 移出对比`);
+          continue;
+        }
+        button.setAttribute("aria-pressed", compared);
+        button.setAttribute("aria-label", compared ? `将 ${label} 移出对比` : `将 ${label} 加入对比`);
+        button.querySelector(".toggle-mark").textContent = compared ? "✓" : "+";
+        button.querySelector(".toggle-label").textContent = compared ? "已加入" : "加入对比";
+      }
+    }
+
+    function announce(message) {
+      clearTimeout(state.noticeTimeout);
+      ui.notice.hidden = false;
+      ui.notice.textContent = message;
+      state.noticeTimeout = setTimeout(() => { ui.notice.hidden = true; }, 3500);
+    }
+
+    function dialogFrame(title, subtitle, body) {
+      return `
+        <div class="dialog-head">
+          <div><h2 id="dialog-title">${escapeHTML(title)}</h2>${subtitle ? `<p class="dialog-meta">${escapeHTML(subtitle)}</p>` : ""}</div>
+          <button type="button" class="button dialog-close" data-action="close" aria-label="关闭" autofocus>×</button>
+        </div>
+        <div class="dialog-body">${body}</div>`;
+    }
+
+    function palette(entry) {
+      const colors = new Set([entry.canvas, entry.surface, entry.rail ?? entry.canvas, entry.accent, entry.accent2 ?? entry.accent]);
+      return `<div class="palette" role="img" aria-label="配色 ${Array.from(colors).join("、")}">${Array.from(colors, (color) => `<span class="swatch" style="--swatch:${color}" title="${color}"></span>`).join("")}</div>`;
+    }
+
+    function chooseButton(entry) {
+      const chosen = state.chosen === entry.id;
+      return `<button type="button" class="button button-primary" data-action="choose" data-id="${entry.id}">${chosen ? "查看我的选择" : "暂选此风格"}</button>`;
+    }
+
+    function dialogContents(mode, id) {
+      const entry = styles.get(id);
+      if (mode === "decision") {
+        const message = `确认采用「${entry.label}」（${entry.name}，参考 ID：${entry.id}）作为消息工作台首个 MVP 的原型风格。`;
+        return dialogFrame(`已暂选「${entry.label}」`, entry.name, `
+          <p>把下方选择发回对话确认后，即可进入完整原型设计。</p>
+          <label class="decision-field" for="choice-text">确认文字<textarea id="choice-text" rows="2" readonly>${escapeHTML(message)}</textarea></label>
+          <p id="copy-status" class="copy-status" role="status"></p>
+          <div class="dialog-actions">
+            <button type="button" class="button" data-action="clear-choice">取消暂选</button>
+            <button type="button" class="button button-primary" data-action="copy">复制选择</button>
+          </div>`);
+      }
+      if (mode === "compare") {
+        const entries = Array.from(state.compared, (entryId) => styles.get(entryId));
+        const subtitle = entries.length === 1 ? "再加入一种风格，就能并排对照。" : "同一份样例，比较版式、证据区与处理按钮。";
+        const columns = entries.map((option) => `
+          <section class="compare-entry">
+            <div><h3>${escapeHTML(option.label)}</h3><span class="reference-name" lang="en">${escapeHTML(option.name)}</span></div>
+            ${specimen(option, true)}
+            <p>${escapeHTML(option.note)}</p>
+            ${palette(option)}
+            <div class="dialog-actions">
+              <button type="button" class="button" data-action="toggle-compare" data-id="${option.id}" data-remove>移出对比</button>
+              ${chooseButton(option)}
+            </div>
+          </section>`).join("");
+        return dialogFrame("风格对比", subtitle, `<div class="compare-grid ${entries.length === 1 ? "single" : ""}">${columns}</div>`);
+      }
+      const summary = [entry.note, shortlist.get(entry.id)].filter(Boolean).map((part) => escapeHTML(part)).join(" ");
+      return dialogFrame(entry.label, `${entry.name} · ${groups.get(entry.group)}`, `
+        ${specimen(entry, true)}
+        <p>${summary}</p>
+        ${palette(entry)}
+        <p id="detail-status" role="status" hidden></p>
+        <div class="dialog-actions">${compareButton(entry)} ${chooseButton(entry)}</div>`);
+    }
+
+    function showDialog(mode, id = null) {
+      const alreadyOpen = ui.dialog.open;
+      if (!alreadyOpen) state.lastFocus = document.activeElement;
+      clearTimeout(state.noticeTimeout);
+      ui.notice.hidden = true;
+      state.dialog = mode;
+      ui.dialog.className = `mode-${mode}`;
+      ui.dialog.innerHTML = dialogContents(mode, id);
+      if (!alreadyOpen) ui.dialog.showModal();
+      ui.dialog.scrollTop = 0;
+      ui.dialog.querySelector("[autofocus]").focus();
+      syncControls();
+    }
+
+    function comparisonStatus(message) {
+      if (state.dialog === "detail") {
+        const status = document.getElementById("detail-status");
+        status.hidden = false;
+        status.textContent = message;
+      } else if (!ui.dialog.open) announce(message);
+    }
+
+    function toggleCompare(id) {
+      const entry = styles.get(id);
+      if (state.compared.delete(id)) {
+        if (state.dialog === "compare" && state.compared.size) showDialog("compare");
+        if (state.dialog === "compare" && !state.compared.size) ui.dialog.close();
+        syncControls();
+        comparisonStatus(`已移出「${entry.label}」。`);
+        return;
+      }
+      if (state.compared.size >= maxCompare) {
+        comparisonStatus("对比已满，请先移出一个方案。");
+        return;
+      }
+      state.compared.add(id);
+      syncControls();
+      comparisonStatus(`已加入「${entry.label}」，可从页顶打开对比。`);
+    }
+
+    async function copyChoice() {
+      const field = document.getElementById("choice-text");
+      const status = document.getElementById("copy-status");
+      try {
+        await navigator.clipboard.writeText(field.value);
+        status.textContent = "已复制。请把选择发回对话确认。";
+      } catch {
+        field.focus();
+        field.select();
+        let copied = false;
+        try { copied = document.execCommand("copy"); } catch { /* Selection remains available. */ }
+        status.textContent = copied ? "已复制。请把选择发回对话确认。" : "已选中确认文字，可以手动复制。";
+      }
+    }
+
+    ui.search.addEventListener("input", renderCatalog);
+    ui.dialog.addEventListener("click", (event) => {
+      if (event.target === ui.dialog) ui.dialog.close();
+    });
+    ui.dialog.addEventListener("close", () => {
+      state.dialog = null;
+      const target = state.lastFocus;
+      if (target?.isConnected && !target.disabled && !target.hidden) target.focus();
+      else ui.search.focus();
+    });
+
+    document.addEventListener("click", (event) => {
+      const trigger = event.target.closest("button[data-action]");
+      if (!trigger) return;
+      const { action, id } = trigger.dataset;
+      switch (action) {
+        case "filter":
+          state.group = id;
+          renderCatalog();
+          break;
+        case "reset-filters":
+          state.group = "all";
+          ui.search.value = "";
+          renderCatalog();
+          ui.search.focus();
+          break;
+        case "open-style":
+          showDialog("detail", id);
+          break;
+        case "toggle-compare":
+          toggleCompare(id);
+          break;
+        case "compare":
+          if (state.compared.size) showDialog("compare");
+          break;
+        case "choose":
+          state.chosen = id;
+          rememberChoice();
+          showDialog("decision", id);
+          break;
+        case "decision":
+          if (state.chosen) showDialog("decision", state.chosen);
+          break;
+        case "clear-choice":
+          state.chosen = null;
+          rememberChoice();
+          syncControls();
+          ui.dialog.close();
+          announce("已取消暂选。");
+          break;
+        case "copy":
+          void copyChoice();
+          break;
+        case "close":
+          ui.dialog.close();
+          break;
+      }
+    });
+
+    renderFilters();
+    renderCatalog();
+  </script>
+</body>
+</html>

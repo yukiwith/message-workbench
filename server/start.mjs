@@ -1,0 +1,95 @@
+import { once } from 'node:events'
+import { createAccessServices } from './access/index.mjs'
+import { ensureInitialWorkspace } from './local/bootstrap.mjs'
+import { localConfig, LOOPBACK, openDataDirectory, StartupError } from './local/directory.mjs'
+import { buildLocalWeb, createLocalHttp } from './local/http.mjs'
+import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
+import { inWriteTransaction, openSQLite } from './storage/sqlite.mjs'
+
+async function start() {
+  const { port, dataDir } = localConfig()
+  const directory = openDataDirectory(dataDir)
+  const controller = new AbortController()
+  const { signal } = controller
+  const stop = () => controller.abort()
+  const stopped = once(signal, 'abort')
+  const signals = process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM']
+  for (const event of signals) process.on(event, stop)
+
+  let db
+  let app
+  let probe
+  let access
+  try {
+    const files = await buildLocalWeb().catch(error => {
+      throw new StartupError('网页构建失败。请执行 npm ci 后使用 npm run build 检查。', 3, { cause: error })
+    })
+    signal.throwIfAborted()
+    console.log(`本机数据目录 ${directory.directory}`)
+    try {
+      db = openSQLite(directory.databasePath)
+    } catch (error) {
+      throw new StartupError('无法打开 SQLite 数据库。请检查数据目录写权限和磁盘空间。', 3, { cause: error })
+    }
+    const version = await migrateDatabase(db, directory)
+    signal.throwIfAborted()
+    ensureInitialWorkspace(db)
+
+    const initialized = db.prepare(`
+      SELECT 1 FROM workbench_instance, schema_migrations
+      WHERE singleton = 1 AND version = ?
+    `)
+    const check = () => initialized.get(version)
+    // Verify we can open a business write transaction before reporting ready.
+    if (!inWriteTransaction(db, check)) throw new MaintenanceError('无法确认数据库初始化状态。')
+    access = createAccessServices(db)
+    probe = check
+    signal.throwIfAborted()
+
+    app = createLocalHttp({
+      port, files,
+      databaseReady: () => !signal.aborted && Boolean(probe?.()),
+      getAccess: () => signal.aborted ? undefined : access,
+    })
+    try {
+      await app.listen({ host: LOOPBACK, port })
+    } catch (error) {
+      if (error.code === 'EADDRINUSE') {
+        throw new StartupError(`本机端口 ${port} 已被占用。请调整 MESSAGE_WORKBENCH_PORT 后重试。`, 3, { cause: error })
+      }
+      throw new StartupError(`无法监听 ${LOOPBACK}:${port}。请检查本机端口设置。`, 3, { cause: error })
+    }
+    signal.throwIfAborted()
+
+    console.log(`本机地址 http://${LOOPBACK}:${port}`)
+    console.log(`工作台就绪 · SQLite 结构 v${version} · ${directory.databasePath}`)
+    await stopped
+  } finally {
+    access = undefined
+    probe = undefined
+    try {
+      await app?.close()
+    } finally {
+      try {
+        db?.close()
+      } finally {
+        directory.close()
+        for (const event of signals) process.off(event, stop)
+      }
+    }
+  }
+}
+
+start().catch(error => {
+  if (error.name === 'AbortError') {
+    console.log('工作台已停止。')
+    return
+  }
+  if (error instanceof StartupError || error instanceof MaintenanceError) {
+    console.error(error.message)
+    process.exitCode = error.exitCode ?? 4
+    return
+  }
+  console.error('工作台启动失败。请检查本机数据目录和启动信息。', error.code ?? '')
+  process.exitCode = 3
+})

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>消息工作台 · MVP 交互原型</title>
+  <link rel="stylesheet" href="prototype.css">
+  <link rel="stylesheet" href="channels.css">
+  <link rel="stylesheet" href="setup.css">
+  <link rel="stylesheet" href="board.css">
+  <link rel="stylesheet" href="workspace.css">
+  <script src="model.js" defer></script>
+  <script src="channels.js" defer></script>
+  <script src="setup.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#page-content">跳到主要内容</a>
+  <header class="topbar">
+    <button type="button" class="button icon-only menu-toggle" data-action="menu" aria-label="打开导航" aria-expanded="false" aria-controls="sidebar"><i class="ico ico-menu" aria-hidden="true"></i></button>
+    <button type="button" class="brand" data-action="goto" data-page="board" aria-label="消息工作台，打开事项看板">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <span class="brand-name">消息工作台</span>
+    </button>
+    <label class="workgroup-control" for="workspace-picker">
+      <span class="sr-only">当前工作区</span>
+      <span class="workspace-mark" id="workspace-mark" aria-hidden="true"></span>
+      <select class="workgroup-picker" id="workspace-picker"></select>
+    </label>
+    <div class="topbar-actions">
+      <button type="button" class="button quiet guide-trigger" data-action="guide"><i class="ico ico-play" aria-hidden="true"></i>场景演示</button>
+      <button type="button" class="button primary topbar-paste" data-action="paste"><i class="ico ico-plus" aria-hidden="true"></i>粘贴消息</button>
+      <button type="button" class="button identity" id="identity" data-action="goto" data-page="workspace"></button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside id="sidebar" class="sidebar">
+      <nav id="navigation" aria-label="工作台导航"></nav>
+      <div class="sidebar-foot">
+        <span class="demo-dot" aria-hidden="true"></span>
+        <span>本地交互原型 <small>0.3.0</small></span>
+      </div>
+    </aside>
+    <button type="button" class="mobile-scrim" data-action="menu" aria-label="关闭导航" hidden></button>
+    <main id="page-content" class="main-shell" tabindex="-1"></main>
+  </div>
+
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <noscript><p class="noscript">请启用 JavaScript 体验消息工作台原型。</p></noscript>
+</body>
+</html>

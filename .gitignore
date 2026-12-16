@@ -1,0 +1,14 @@
+node_modules/
+/dist/
+.env
+.env.*
+!.env.example
+/data/
+/secrets/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
