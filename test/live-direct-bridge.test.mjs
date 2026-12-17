@@ -68,6 +68,76 @@ test('undated source cannot enter the standard WeCom path', async t => {
   assert.equal(calls.filter(call => call.path?.endsWith('/events')).length, 0)
 })
 
+test('same live subscription re-reports after authorization version changes and caches the confirmed version', async t => {
+  const serverState = { authorizationVersion: 5, status: 'enabled', gatewayState: 'online' }
+  const stateReports = []
+  let stateReads = 0
+  const client = {
+    async request(method, path, body) {
+      assert.ok(path.endsWith('/state'))
+      if (method === 'GET') {
+        stateReads += 1
+        return { status: 200, data: {
+          authorizationVersion: serverState.authorizationVersion,
+          status: serverState.status,
+        } }
+      }
+      assert.equal(method, 'PUT')
+      stateReports.push(body)
+      serverState.gatewayState = body.observedState
+      // Model a successful report that advances the server authorization version.
+      serverState.authorizationVersion = stateReports.length === 1
+        ? serverState.authorizationVersion + 1 : body.authorizationVersion
+      return { status: 200, data: {
+        authorizationVersion: serverState.authorizationVersion,
+        status: serverState.status,
+      } }
+    },
+  }
+  const bridge = createLiveDirectBridge({
+    client,
+    connectionId: 'synthetic-connection',
+    channel: 'wecom',
+    providerAccountId: 'synthetic-account',
+    senderId: 'synthetic-owner',
+    gatewayVersion: 'synthetic-gateway',
+    pluginVersion: 'synthetic-plugin',
+    acceptUndatedLiveWeCom: true,
+    verifiedAt: '2026-12-17T06:00:00.000Z',
+    now: () => Date.parse('2026-12-17T06:00:00.000Z'),
+  })
+  t.after(() => bridge.stop())
+
+  async function waitForReads(expected, message) {
+    const deadline = Date.now() + 5_000
+    while (stateReads < expected && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    assert.ok(stateReads >= expected, message)
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+
+  await bridge.onOnline()
+  assert.deepEqual(stateReports.map(report => report.authorizationVersion), [5])
+
+  await waitForReads(2, '在线桥接会周期性读取服务端授权版本')
+  assert.equal(stateReports.length, 1, '缓存使用成功 PUT 返回的授权版本，不重复报告稳定状态')
+  assert.equal(serverState.authorizationVersion, 6)
+
+  // Simulate an administrator disabling the connection during this subscription.
+  serverState.authorizationVersion = 7
+  serverState.status = 'disabled'
+  serverState.gatewayState = null
+
+  await waitForReads(4, '授权版本提升后桥接重新读取并报告在线状态')
+  assert.deepEqual(stateReports.map(report => [report.observedState, report.authorizationVersion]), [
+    ['online', 5],
+    ['online', 7],
+  ])
+  assert.equal(serverState.status, 'disabled', '在线状态报告不会自动启用连接')
+  assert.equal(serverState.gatewayState, 'online')
+})
+
 test('personal WeChat rejects undated and old messages and preserves the provider timestamp', async t => {
   const { bridge, calls, instant, message } = fixture(t, { channel: 'wechat' })
   await bridge.onOnline()

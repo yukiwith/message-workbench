@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
-import { once } from 'node:events'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { loadBridgeKeys } from '../server/bridge/auth.mjs'
 import { createBridgeClient } from '../server/bridge/client.mjs'
@@ -14,6 +14,7 @@ import { startWeComTransport } from '../server/bridge/wecom-transport.mjs'
 import { startWeChatTransport } from '../server/bridge/wechat-transport.mjs'
 import { isProviderId } from '../server/core/validation.mjs'
 import { localConfig, openDataDirectory } from '../server/local/directory.mjs'
+import { checkProviderOwnership } from './live-provider-ownership.mjs'
 
 const run = promisify(execFile)
 const readJson = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/u, ''))
@@ -116,15 +117,6 @@ async function main() {
   const childOptions = { windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024 }
   const { stdout: versionText } = await run(process.execPath, [clawCli, '--version'], childOptions)
   const gatewayVersion = versionText.trim()
-  async function ensureExclusive() {
-    const { stdout } = await run(process.execPath, [clawCli, 'channels', 'status', '--json'], childOptions)
-    const status = JSON.parse(stdout)
-    const stoppedWeCom = status.channelAccounts?.wecom?.some(item => item.running === false)
-      && !status.channelAccounts.wecom.some(item => item.running !== false)
-    const stoppedWeChat = status.channelAccounts?.['openclaw-weixin']?.find(item => item.accountId === accountId)?.running === false
-    if (!stoppedWeCom || !stoppedWeChat) throw new Error('须先在 Gateway 停止这两个测试账号的原收发进程。')
-  }
-  await ensureExclusive()
 
   const projects = join(clawDir, 'npm', 'projects')
   const companyPlugin = installedPlugin(projects, 'wecom-wecom-openclaw-plugin-', '@wecom/wecom-openclaw-plugin')
@@ -136,14 +128,28 @@ async function main() {
   const localBridges = []
   const transports = []
   const controller = new AbortController()
-  const stopped = once(controller.signal, 'abort')
+  const { signal } = controller
   const stop = () => controller.abort()
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(signal, stop)
+  const stopSignals = ['SIGINT', 'SIGTERM', 'SIGBREAK']
+  for (const event of stopSignals) process.on(event, stop)
+
+  async function readStatus() {
+    const { stdout } = await run(process.execPath,
+      [clawCli, 'gateway', 'call', 'channels.status', '--timeout', '10000', '--json'],
+      { ...childOptions, timeout: 15_000, signal })
+    return JSON.parse(stdout)
+  }
+  const checkOwnership = () => checkProviderOwnership({ readStatus, wechatAccountId: accountId, signal, record: log })
+
   let release
 
   try {
     const runtimeLock = openDataDirectory(join(dataDir, 'direct-bridge-runtime'))
     release = () => runtimeLock.close()
+
+    const initialOwnership = await checkOwnership()
+    if (initialOwnership === 'conflict') throw new Error('须先在 Gateway 停止这两个测试账号的原收发进程。')
+    if (initialOwnership === 'unavailable') throw new Error('无法核验 OpenClaw 中这两个测试账号的运行状态。')
 
     function bridgeFor(connection, source) {
       const client = createBridgeClient({ origin, keyId: connection.keyId, secret: connection.secret })
@@ -164,29 +170,32 @@ async function main() {
 
     const personalTransport = startWeChatTransport({ accountId, baseUrl: account.baseUrl, token: account.token,
       cursorPath: join(personalDir, 'accounts', `${accountId}.sync.json`), allowedSenderId: account.userId,
-      signal: controller.signal, ...personalBridge, onError: error => log({ channel: 'wechat', action: 'transport_error',
+      signal, ...personalBridge, onError: error => log({ channel: 'wechat', action: 'transport_error',
         code: typeof error?.code === 'string' && /^WECHAT_[A-Z_]+$/u.test(error.code) ? error.code : undefined }) })
     transports.push(personalTransport)
     void personalTransport.done.then(stop, stop)
     log({ action: 'live_bridge_started' })
 
-    const watchdog = setInterval(() => {
-      ensureExclusive().catch(() => {
+    while (!signal.aborted) {
+      await delay(30_000, undefined, { signal })
+      const ownership = await checkOwnership()
+      if (ownership === 'conflict') {
         log({ action: 'provider_ownership_changed' })
-        stop()
-      })
-    }, 30_000)
-    watchdog.unref()
-    try {
-      await stopped
-    } finally {
-      clearInterval(watchdog)
+        break
+      }
+      if (ownership === 'unavailable') {
+        log({ action: 'provider_ownership_unavailable' })
+        throw new Error('连续无法核验 OpenClaw 渠道运行状态，桥接已停止。')
+      }
     }
+  } catch (error) {
+    if (!signal.aborted || error.name !== 'AbortError') throw error
   } finally {
+    stop()
     await Promise.allSettled(transports.map(transport => Promise.resolve().then(() => transport.stop())))
     await Promise.allSettled(localBridges.map(bridge => bridge.stop()))
     release?.()
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.off(signal, stop)
+    for (const event of stopSignals) process.off(event, stop)
     log({ action: 'live_bridge_stopped' })
   }
 }

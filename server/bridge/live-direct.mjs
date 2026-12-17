@@ -90,8 +90,10 @@ export function createLiveDirectBridge({
       const observation = subscription ? 'online' : 'offline'
       const hasVerifiedPeer = Boolean(subscription && verifiedAt !== null)
       const canIngest = hasVerifiedPeer && (channel === 'wechat' || acceptUndatedLiveWeCom || groupRoutes.size > 0)
-      const observationKey = `${observation}/${String(verifiedAt)}/${canIngest}`
-      if (reported !== observationKey && (subscription || !['binding_pending', 'expired'].includes(data.status))) {
+      const observationKey = authorizationVersion =>
+        `${String(authorizationVersion)}/${observation}/${String(verifiedAt)}/${canIngest}`
+      if (reported !== observationKey(data.authorizationVersion)
+          && (subscription || !['binding_pending', 'expired'].includes(data.status))) {
         const references = hasVerifiedPeer ? {
           conversations: [
             { providerConversationId: senderId, type: 'direct', displayName: `${title}本人私聊`, verifiedAt },
@@ -112,7 +114,7 @@ export function createLiveDirectBridge({
           ...references,
         })
         data = result
-        reported = observationKey
+        reported = observationKey(data.authorizationVersion)
         log('gateway_reported', { observation, httpStatus: status, status: data.status, verifiedPeer: hasVerifiedPeer })
       }
       state = subscription && verifiedAt !== null && observedConnection === subscription
