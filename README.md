@@ -112,11 +112,36 @@ Gateway 调用工作台回环端口上的 `/bridge/v1`。在工作台**数据目
 node --test test/bridge.test.mjs
 ```
 
-### Windows 真实私聊联调
+### Windows 真实渠道联调
 
-`scripts/start-local-live.ps1` 可加载当前 Windows 用户保护的两路桥接凭据。先用 `-Mode Workbench` 启动工作台。OpenClaw 保持在线，使用 `channels.stop` 暂停两个测试账号的原收发进程，再用 `-Mode Gateway -AllowUndatedWeComLive` 启动实时桥接。桥接受限于已核验的两路本人私聊。通过管理员接口授权对应的收件、查询、回复及发送者映射后，在「渠道连接」启用两路连接。用各自客户端发送一条合成文本和「今天待办」，核对工作台原文、查询登记、平台回执与客户端回复。 [OpenClaw 单账号运行控制](https://docs.openclaw.ai/cli/channels#per-account-recovery-non-destructive) · [签名入站约束](docs/04-接口文档.md#状态上报与入站)
+`scripts/start-local-live.ps1` 可加载当前 Windows 用户保护的两路桥接凭据。先用 `-Mode Workbench` 启动工作台。OpenClaw 保持在线，使用 `channels.stop` 暂停两个测试账号的原收发进程，再用 `-Mode Gateway -AllowUndatedWeComLive` 启动实时桥接。默认接收已核验的两路本人私聊，企微授权群可按下节登记。通过管理员接口授权对应的收件、查询、回复及发送者映射后，在「渠道连接」启用两路连接。用各自客户端发送一条合成文本和「今天待办」，核对工作台原文、查询登记、平台回执与客户端回复。 [OpenClaw 单账号运行控制](https://docs.openclaw.ai/cli/channels#per-account-recovery-non-destructive) · [签名入站约束](docs/04-接口文档.md#状态上报与入站)
 
 需要把两个账号交回 OpenClaw 原有的处理流程时，先停止实时桥接，再对同一账号执行 `channels.start`。实时桥接允许已经明确获准的企微单聊留空原发时间。个人微信原发时间取自平台回调。
+
+#### 企微单聊和授权群共用一条长连接
+
+企业微信的本人单聊和已登记群使用同一个机器人、同一个桥接进程和同一条长连接。保留现有启动命令，在工作台数据目录的 `config/wecom-groups.json` 登记已核验的群及发送者。平台标识从获准联调中取得，配置保存在本机数据目录。
+
+```json
+{
+  "providerAccountId": "verified-bot-id",
+  "botDisplayName": "已登记的机器人名称",
+  "groups": [
+    {
+      "providerConversationId": "verified-group-chat-id",
+      "displayName": "授权测试群",
+      "verifiedAt": "2026-12-17T03:05:19.182Z",
+      "allowedSenderIds": ["verified-sender-id"]
+    }
+  ]
+}
+```
+
+企微桥接启动后会自动上报已核验的群会话。管理员继续使用现有连接管理接口，给该群显式授权收件、查询和回复，按需将发送者映射到工作区活跃成员。收件与查询仍需通过当前授权版本，群查询只展示当前成员有权查看、在本群获批且内容版本有效的摘要。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问)
+
+群 @ 依据已认证的企微 Bot API 所路由的消息和登记的机器人、群及发送者。群消息按 `chatid` 分流，并使用当前回调的原始请求头回复。平台回调没有可信原发时间时，群默认拒绝收件。获准的合成文本现场联调可以在该群配置 `undatedProbe`，填写带时区的 `startsAt`、`expiresAt` 和精确匹配的 `texts` 数组。只有在此时段收到的指定文本可将原发时间留空，桥接仍检查认证会话、当前授权状态和消息 ID。 [企微长连接与群聊接入说明](https://cloud.tencent.com/document/product/1831/137051)
+
+启用群配置后，私聊与群各有独立的收件和查询预算，每个会话有自己的有界队列。同一群的排队和回复超时不会阻塞私聊，也不会复用其他会话的回复上下文。
 
 ## 数据库和本机回归
 

@@ -1,0 +1,259 @@
+.draft-flow {
+  --ink: #14213a;
+  --muted: #54637c;
+  --line: #dce4f0;
+  --line-strong: #c8d3e6;
+  --canvas: #f4f6fb;
+  --paper: #fff;
+  --soft: #f8fafd;
+  --blue: #3e50c6;
+  --blue-deep: #293da9;
+  --blue-soft: #eef1ff;
+  --navy: #12213b;
+  --focus: #5266da;
+  --radius: 14px;
+  --bar-height: 64px;
+  --sidebar-width: 216px;
+  --shadow-panel: 0 1px 2px rgb(20 36 68 / 5%), 0 5px 15px -10px rgb(20 36 68 / 18%);
+  --shadow-float: 0 24px 60px -12px rgb(12 24 53 / 33%), 0 3px 9px rgb(12 24 53 / 11%);
+  color: var(--ink);
+  background: var(--canvas);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+:where(.draft-flow) .topbar {
+  gap: 20px;
+  padding-inline: 22px;
+  border-bottom-color: #2d3c5d;
+  background: var(--navy);
+  box-shadow: 0 2px 9px rgb(15 24 45 / 12%);
+}
+
+:where(.draft-flow) .brand-name { font-size: 15px; letter-spacing: 0.01em; }
+:where(.draft-flow) .brand-mark { color: white; background: #4b5ed2; border-color: #6e80ea; }
+
+:where(.draft-flow) .workgroup-control {
+  gap: 6px;
+  padding: 1px 5px 1px 8px;
+  border: 1px solid #374766;
+  border-radius: 9px;
+  background: #1b2c49;
+}
+
+:where(.draft-flow) .workgroup-picker { background: transparent; }
+:where(.draft-flow) .workgroup-picker option { color: #eef2ff; background: var(--navy); }
+:where(.draft-flow) .workspace-mark { color: #e9edff; background: #384b7a; }
+:where(.draft-flow) .topbar .topbar-paste { border-color: #6578eb; background: #4b60d5; }
+:where(.draft-flow) .topbar .topbar-paste:hover { background: #546be5; }
+:where(.draft-flow) .topbar .identity { padding-inline: 8px; }
+:where(.draft-flow) .identity-label { color: #dce5fa; font-size: 13px; }
+:where(.draft-flow) .topbar :focus-visible { outline-color: #b0bdff; }
+
+:where(.draft-flow) .sidebar {
+  gap: 20px;
+  padding: 25px 14px 16px;
+  background: #fbfcff;
+}
+
+:where(.draft-flow) .nav-group { gap: 4px; margin-bottom: 26px; }
+
+:where(.draft-flow) .nav-caption {
+  padding: 0 10px 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 670;
+  letter-spacing: 0.025em;
+}
+
+:where(.draft-flow) .nav-item {
+  min-height: 40px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  color: #34435d;
+  font-size: 14px;
+  font-weight: 590;
+}
+
+:where(.draft-flow) .nav-item > .ico { color: #586882; }
+:where(.draft-flow) .nav-item:hover { background: #eef2fa; }
+
+:where(.draft-flow) .nav-item[aria-current="page"] {
+  color: var(--blue-deep);
+  border-color: #dbe3fb;
+  background: var(--blue-soft);
+  font-weight: 700;
+}
+
+:where(.draft-flow) .nav-item[aria-current="page"]::before { inset-block: 8px; width: 3px; }
+:where(.draft-flow) .nav-item[aria-current="page"] > .ico { color: var(--blue-deep); }
+
+:where(.draft-flow) .nav-count {
+  min-width: 21px;
+  border-radius: 999px;
+  background: #eaf0f9;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+:where(.draft-flow) .sidebar-foot { margin-inline: 2px; padding: 14px 8px 2px; }
+:where(.draft-flow) .sidebar-foot small { margin-top: 1px; font-size: 11px; }
+
+:where(.draft-flow) .main-shell {
+  width: min(100%, 1500px);
+  padding: 31px clamp(24px, 3vw, 46px) 48px;
+}
+
+:where(.draft-flow) .main-shell .page-heading {
+  gap: 14px 20px;
+  padding: 3px 0 19px;
+  border-bottom: 1px solid var(--line);
+}
+
+:where(.draft-flow) .page-heading h1 {
+  font-size: clamp(29px, 3vw, 37px);
+  font-weight: 740;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+
+:where(.draft-flow) .page-heading p {
+  max-width: 48rem;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+:where(.draft-flow) .page-heading .heading-date {
+  width: fit-content;
+  margin: 0 0 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.draft-flow) .panel,
+:where(.draft-flow) .split,
+:where(.draft-flow) .stat-card { box-shadow: var(--shadow-panel); }
+
+:where(.draft-flow) .section-head { gap: 8px 14px; }
+:where(.draft-flow) .section-head h2,
+:where(.draft-flow) .panel h2 { color: var(--ink); line-height: 1.35; letter-spacing: -0.018em; }
+:where(.draft-flow) .small { font-size: 12px; line-height: 1.55; }
+
+:where(.draft-flow) .button {
+  min-height: 40px;
+  border-radius: 8px;
+  font-weight: 660;
+}
+
+:where(.draft-flow) .button.compact { min-height: 34px; }
+:where(.draft-flow) .button.primary:not(:disabled) { box-shadow: 0 1px 2px rgb(30 43 103 / 20%); }
+:where(.draft-flow) .button.secondary:not(:disabled) { border-color: var(--line-strong); }
+
+.draft-flow .button:disabled {
+  color: #536178;
+  border-color: var(--line);
+  background: #edf1f7;
+  box-shadow: none;
+}
+
+:where(.draft-flow) .input {
+  min-height: 40px;
+  border-color: var(--line-strong);
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+:where(.draft-flow) .input:focus { border-color: var(--focus); }
+:where(.draft-flow) .field { gap: 6px; font-size: 14px; }
+:where(.draft-flow) .field small { font-size: 12px; }
+
+:where(.draft-flow) .chip {
+  min-height: 23px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+:where(.draft-flow) .banner {
+  border-inline-start-width: 3px;
+  border-radius: 9px;
+  line-height: 1.6;
+}
+
+:where(.draft-flow) .banner[data-tone="info"] {
+  color: #324781;
+  border-color: #d9e3fc;
+  border-inline-start-color: #8093df;
+  background: #f2f6ff;
+}
+
+:where(.draft-flow) .banner[data-tone="warning"] { border-inline-start-color: #d1a248; }
+:where(.draft-flow) .banner[data-tone="danger"] { border-inline-start-color: #d17b8a; }
+:where(.draft-flow) .banner[data-tone="success"] { border-inline-start-color: #70ad96; }
+:where(.draft-flow) .empty strong { font-size: 16px; }
+:where(.draft-flow) .empty-symbol { width: 42px; height: 42px; border-radius: 11px; }
+
+:where(.draft-flow) dialog {
+  width: min(664px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  border-color: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-float);
+}
+
+:where(.draft-flow) dialog::backdrop { background: rgb(12 23 46 / 48%); }
+
+:where(.draft-flow) .dialog-head { padding: 20px 23px 15px; }
+:where(.draft-flow) .dialog-head h2 { font-size: 23px; line-height: 1.3; letter-spacing: -0.025em; }
+:where(.draft-flow) .dialog-head p { margin-top: 6px; }
+:where(.draft-flow) .dialog-body { gap: 15px; padding: 19px 23px 22px; }
+:where(.draft-flow) .dialog-footer { gap: 9px; padding: 14px 23px; }
+:where(.draft-flow) .dialog-close { border-color: var(--line); }
+
+:where(.draft-flow) .guide-option {
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+:where(.draft-flow) .guide-option:hover { background: var(--blue-soft); }
+:where(.draft-flow) .guide-option strong { font-size: 15px; }
+:where(.draft-flow) .guide-option .empty-symbol { margin: 0; }
+:where(.draft-flow) .toast { box-shadow: var(--shadow-float); }
+
+@media (max-width: 1150px) {
+  .draft-flow { --sidebar-width: 184px; }
+  :where(.draft-flow) .main-shell { padding-inline: 24px; }
+}
+
+@media (max-width: 860px) {
+  :where(.draft-flow) .topbar { gap: 10px; padding-inline: 13px; }
+  :where(.draft-flow) .sidebar { width: min(252px, 81vw); padding-top: 19px; }
+}
+
+@media (max-width: 680px) {
+  .draft-flow { --bar-height: 61px; }
+  :where(.draft-flow) .topbar { gap: 7px; padding-inline: 10px; }
+  :where(.draft-flow) .workgroup-control { padding: 0; border: 0; background: transparent; }
+  :where(.draft-flow) .main-shell { padding: 22px 15px 34px; }
+  :where(.draft-flow) .main-shell .page-heading { gap: 12px; padding: 0 0 15px; }
+  :where(.draft-flow) .page-heading h1 { font-size: 29px; }
+  :where(.draft-flow) .page-heading p { font-size: 13px; }
+  :where(.draft-flow) :is(input, select, textarea).input { font-size: 16px; }
+  :where(.draft-flow) .dialog-head h2 { font-size: 21px; }
+  :where(.draft-flow) :is(.dialog-head, .dialog-body, .dialog-footer) { padding-inline: 15px; }
+}
+
+@media (max-width: 370px) {
+  :where(.draft-flow) .topbar { gap: 5px; padding-inline: 7px; }
+  :where(.draft-flow) .main-shell { padding-inline: 12px; }
+}
+
+@media (pointer: coarse) {
+  :where(.draft-flow) :is(.button, .button.compact, .nav-item, .input) { min-height: 44px; }
+}

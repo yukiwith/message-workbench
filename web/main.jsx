@@ -8,6 +8,7 @@ import { openPrototypeDemo } from './demo.js'
 import { MessageComposer, ReviewDialog } from './dialogs.jsx'
 import { MessageInspector } from './inspector.jsx'
 import { LocalSetupPage, WorkspaceSettingsPage } from './local-settings.jsx'
+import { LoginPage } from './login.jsx'
 import { dateTimeLocalToIso, formatDateTimeLocal } from './time.js'
 import {
   InboxStats, MessageQueue, PageHeading, QueueEmpty, WorkbenchFrame,
@@ -21,15 +22,22 @@ const PAGE_SIZE = 20
 const emptyFilters = { q: '', source: '', state: '' }
 
 function currentWorkbenchRoute() {
-  const [candidate, encodedId] = window.location.hash.slice(1).split('/')
+  const [candidate, detail, groupId] = window.location.hash.slice(1).split('/')
   const section = workbenchSections.has(candidate) ? candidate : 'board'
-  if (!encodedId || (section !== 'board' && !queueSections.has(section))) return { section, messageId: '' }
-  try { return { section, messageId: decodeURIComponent(encodedId) } }
-  catch { return { section, messageId: '' } }
+  const route = { section, messageId: '', groupConnectionId: '' }
+  try {
+    if (section === 'channels' && detail === 'groups' && groupId) {
+      route.groupConnectionId = decodeURIComponent(groupId)
+    } else if (detail && (section === 'board' || queueSections.has(section))) {
+      route.messageId = decodeURIComponent(detail)
+    }
+  } catch { /* An invalid detail link still opens the section. */ }
+  return route
 }
 
-function writeWorkbenchRoute(section, messageId = '', replace = false) {
-  const hash = `#${section}${messageId ? `/${encodeURIComponent(messageId)}` : ''}`
+function writeWorkbenchRoute(section, detailId = '', replace = false) {
+  const detailPath = section === 'channels' ? '/groups/' : '/'
+  const hash = `#${section}${detailId ? detailPath + encodeURIComponent(detailId) : ''}`
   if (window.location.hash !== hash) {
     window.history[replace ? 'replaceState' : 'pushState'](null, '', hash)
   }
@@ -118,85 +126,6 @@ function isValidReceipt(receipt) {
     && typeof receipt.duplicate === 'boolean')
 }
 
-function LoginPage({ busy, error, onSubmit, onRetry }) {
-  const [username, setUsername] = useState('admin')
-  const [password, setPassword] = useState('')
-  const [loading, setLoading] = useState(false)
-
-  const submit = async event => {
-    event.preventDefault()
-    setLoading(true)
-    try {
-      await onSubmit({ username, password })
-      setPassword('')
-    } catch {
-      // The parent owns and renders the authentication error.
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  if (busy) {
-    return (
-      <main className="auth-page">
-        <div className="auth-card loading-card" role="status">正在连接本机工作台…</div>
-      </main>
-    )
-  }
-
-  return (
-    <main className="auth-page">
-      <section className="auth-card" aria-labelledby="login-title">
-        <div className="auth-brand-mark" aria-hidden="true"><span /><span /><span /></div>
-        <p className="eyebrow">仅本机访问</p>
-        <h1 id="login-title">欢迎回到工作台</h1>
-        <p className="auth-description">登录后查看当前账号有权访问的工作区和原文。</p>
-        {error && (
-          <div className="inline-alert alert-error" role="alert">
-            <span>{error}</span>
-            {onRetry && <button className="text-button" type="button" onClick={onRetry}>重新连接</button>}
-          </div>
-        )}
-        <form className="auth-form" data-testid="login-form" onSubmit={submit}>
-          <label htmlFor="login-username">本机账号</label>
-          <input
-            id="login-username"
-            data-testid="login-username"
-            name="username"
-            autoComplete="username"
-            value={username}
-            onChange={event => setUsername(event.target.value)}
-            minLength={3}
-            maxLength={64}
-            required
-          />
-          <label htmlFor="login-password">口令</label>
-          <input
-            id="login-password"
-            data-testid="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={event => setPassword(event.target.value)}
-            required
-          />
-          <button className="primary-button auth-submit" data-testid="login-submit" type="submit" disabled={loading || !username || !password}>
-            {loading ? '正在登录…' : '登录'}
-          </button>
-        </form>
-        <details className="auth-password-help">
-          <summary>管理员口令恢复</summary>
-          <p>空数据目录首次初始化时，随机口令在交互终端显示一次。若没有保存，在启动终端按 <kbd>Ctrl+C</kbd> 停止服务，再运行下面的命令。</p>
-          <code>npm run workbench -- user reset-password --username admin</code>
-          <p>按提示输入两遍新口令，然后运行 <code>npm start</code>，用 <code>admin</code> 和新口令登录。</p>
-        </details>
-      </section>
-      <footer className="auth-footer">消息工作台 · 本机数据保存在当前电脑</footer>
-    </main>
-  )
-}
-
 function App() {
   const [authStatus, setAuthStatus] = useState('checking')
   const [session, setSession] = useState(null)
@@ -205,6 +134,7 @@ function App() {
   const [authError, setAuthError] = useState('')
   const [authReload, setAuthReload] = useState(0)
   const [section, setSection] = useState('board')
+  const [groupConnectionId, setGroupConnectionId] = useState('')
   const [calendarDay, setCalendarDay] = useState('')
   const [messages, setMessages] = useState([])
   const [listLoading, setListLoading] = useState(false)
@@ -270,7 +200,7 @@ function App() {
       && scopeRef.current.generation === expectedGeneration
   ), [])
 
-  const clearWorkspaceData = useCallback((nextSection = 'board', messageId = '') => {
+  const clearWorkspaceData = useCallback((nextSection = 'board', { messageId = '', groupConnectionId = '' } = {}) => {
     setMessages([])
     setListError('')
     setOverview(null)
@@ -292,6 +222,7 @@ function App() {
     setPageIndex(0)
     setNextCursor(null)
     setSection(nextSection)
+    setGroupConnectionId(groupConnectionId)
     setCalendarDay('')
   }, [chooseMessage])
 
@@ -320,8 +251,8 @@ function App() {
     setAuthStatus('signedIn')
     setAuthError('')
     const route = currentWorkbenchRoute()
-    clearWorkspaceData(route.section, route.messageId)
-    writeWorkbenchRoute(route.section, route.messageId, true)
+    clearWorkspaceData(route.section, route)
+    writeWorkbenchRoute(route.section, route.groupConnectionId || route.messageId, true)
     if (selected) {
       try { window.localStorage.setItem(WORKSPACE_PREFERENCE, selected) } catch { /* UI preference is optional */ }
     }
@@ -558,8 +489,9 @@ function App() {
     if (window.matchMedia('(max-width: 680px)').matches) window.scrollTo({ top: 0 })
   }
 
-  const applySection = useCallback((nextSection, { state = '', messageId = '' } = {}) => {
+  const applySection = useCallback((nextSection, { state = '', messageId = '', groupConnectionId = '' } = {}) => {
     setSection(nextSection)
+    setGroupConnectionId(groupConnectionId)
     setSearchDraft('')
     setFilters({ ...emptyFilters, state })
     resetQueuePosition(0, messageId)
@@ -568,15 +500,15 @@ function App() {
 
   const selectSection = (nextSection, options) => {
     applySection(nextSection, options)
-    writeWorkbenchRoute(nextSection, options?.messageId)
+    writeWorkbenchRoute(nextSection, options?.groupConnectionId || options?.messageId)
   }
 
   useEffect(() => {
     if (authStatus !== 'signedIn') return undefined
     const restore = () => {
       const route = currentWorkbenchRoute()
-      if (route.section !== section || route.messageId !== selectedMessageRef.current) {
-        applySection(route.section, { messageId: route.messageId })
+      if (route.section !== section || route.messageId !== selectedMessageRef.current || route.groupConnectionId !== groupConnectionId) {
+        applySection(route.section, route)
       }
     }
     window.addEventListener('popstate', restore)
@@ -585,7 +517,7 @@ function App() {
       window.removeEventListener('popstate', restore)
       window.removeEventListener('hashchange', restore)
     }
-  }, [authStatus, section, applySection])
+  }, [authStatus, section, groupConnectionId, applySection])
 
   const closeInspector = useCallback(() => {
     if (section === 'board') chooseMessage('')
@@ -1144,6 +1076,7 @@ function App() {
     content = <LocalSetupPage key={workspaceId} {...settings} />
   } else if (section === 'channels') {
     content = <ChannelsPage key={workspaceId} workspace={workspace} csrfToken={session?.csrfToken}
+      groupConnectionId={groupConnectionId} onSelectGroupConnection={id => selectSection('channels', { groupConnectionId: id })}
       describeError={problemMessage} onOpenDemo={openPrototypeDemo} onGoInbox={() => selectSection('inbox')} />
   } else if (section === 'workspace') {
     content = <WorkspaceSettingsPage key={workspaceId} {...settings} />

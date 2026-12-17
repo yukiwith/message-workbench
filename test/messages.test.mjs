@@ -966,7 +966,7 @@ test('Windows npm start 消息提交、幂等、人工复核、事项更新和�
     await browserSetValue(connection, '#login-password', 'wrong-browser-password')
     await browserClick(connection, '.auth-submit')
     await waitForBrowserPage(connection,
-      "document.querySelector('[role=alert]')?.innerText.includes('账号或口令无效')", '浏览器显示登录失败')
+      "document.querySelector('#login-password + [role=alert]')?.innerText.includes('账号或口令无效')", '口令字段后显示登录失败提示')
     assert.deepEqual(loginPostStatuses, [401])
 
     await browserSetValue(connection, '#login-password', accounts[0].password)
@@ -1157,9 +1157,10 @@ test('Windows npm start 消息提交、幂等、人工复核、事项更新和�
     await waitForBrowserPage(connection,
       "Array.from(document.querySelectorAll('.inspector .history-panel[open] .history-list li strong')).some(label => label.innerText === '完成待办')",
       '处理记录展开并显示完成动作')
-    await browserClick(connection, '[data-testid="account-menu-toggle"]')
-    await waitForBrowserPage(connection, "Array.from(document.querySelectorAll('button')).some(button => button.innerText.trim() === '退出')", '账号菜单打开')
-    await browserClickButtonText(connection, '退出')
+    await waitForBrowserPage(connection,
+      "document.querySelector('[data-testid=\"logout-button\"]')?.textContent.trim() === '退出'",
+      '桌面退出按钮就绪')
+    await browserClick(connection, '[data-testid="logout-button"]')
     await waitForBrowserPage(connection, "document.querySelector('#login-username') !== null", '退出后返回登录页')
   }
 

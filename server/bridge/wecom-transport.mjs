@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { isProviderId } from '../core/validation.mjs'
+import { weComGroupRoutes } from './wecom-groups.mjs'
 
 const messageCommand = 'aibot_msg_callback'
 const maximumReplyBytes = 20_480
@@ -16,26 +17,52 @@ function safeMessage(value, secrets) {
     if (typeof secret === 'string' && secret.length > 0) message = message.replaceAll(secret, '[已隐藏]')
   }
   return message
+    .replace(/(\[server -> plugin\] cmd=aibot_(?:msg|event)_callback)[\s\S]*$/u, '$1 [已隐藏]')
     .replace(/("?response_url"?\s*:\s*)("[^"]*"|'[^']*'|[^,}\s]+)/giu, '$1"[已隐藏]"')
     .replace(/https?:\/\/[^\s"'<>]+/giu, '[链接已隐藏]')
 }
 
-function validTextFrame(frame, { botId, allowedSenderId, authenticated }) {
-  if (!authenticated || frame?.cmd !== messageCommand) return null
+function validTextFrame(frame, { botId, allowedSenderId, groupRoutes, mentionPattern }) {
+  if (frame?.cmd !== messageCommand) return null
   const body = frame.body
-  if (body?.aibotid !== botId || body.chattype !== 'single' || body.msgtype !== 'text'
+  if (body?.aibotid !== botId || body.msgtype !== 'text'
       || !isProviderId(body.msgid) || !isProviderId(body.from?.userid)) return null
-  if (Object.hasOwn(body, 'chatid') && body.chatid !== body.from.userid) return null
-  if (allowedSenderId !== undefined && body.from.userid !== allowedSenderId) return null
   if (typeof body.text?.content !== 'string') return null
   if (typeof frame.headers?.req_id !== 'string' || !frame.headers.req_id) return null
 
-  return {
+  const source = {
     providerSenderId: body.from.userid,
-    providerConversationId: body.from.userid,
     providerMessageId: body.msgid,
     text: body.text.content,
     replyHeaders: { req_id: frame.headers.req_id },
+  }
+
+  if (body.chattype === 'single') {
+    if (Object.hasOwn(body, 'chatid') && body.chatid !== source.providerSenderId) return null
+    if (allowedSenderId !== undefined && source.providerSenderId !== allowedSenderId) return null
+    if (groupRoutes.has(source.providerSenderId)) return null
+    return { ...source, conversationType: 'direct', providerConversationId: source.providerSenderId,
+      mentionsBot: false, occurredAt: null }
+  }
+
+  const group = body.chattype === 'group' ? groupRoutes.get(body.chatid) : undefined
+  if (!group?.allowedSenderIds.has(source.providerSenderId) || body.chatid === source.providerSenderId) return null
+  // The authenticated Bot API group callback supplies the routing signal. The
+  // mention text is checked separately and a leading mention is removed for commands.
+  const trimmed = source.text.trimStart()
+  const mention = mentionPattern.exec(trimmed)
+  if (!mention) return null
+  const text = mention.index === 0 ? trimmed.slice(mention[0].length).trimStart() : source.text
+  if (!text.trim()) return null
+  let occurredAt = null
+  if (Object.hasOwn(body, 'create_time')) {
+    if (!Number.isSafeInteger(body.create_time) || body.create_time <= 0
+        || !Number.isSafeInteger(body.create_time * 1000)) return null
+    occurredAt = body.create_time * 1000
+  }
+  return {
+    ...source, text, conversationType: 'group',
+    providerConversationId: body.chatid, mentionsBot: true, occurredAt,
   }
 }
 
@@ -44,6 +71,8 @@ export function startWeComTransport({
   botId,
   secret,
   allowedSenderId,
+  botDisplayName,
+  groups = [],
   onConnected,
   onOnline,
   onOffline,
@@ -57,6 +86,12 @@ export function startWeComTransport({
   if (allowedSenderId !== undefined && !isProviderId(allowedSenderId)) {
     throw new TypeError('allowedSenderId 无效。')
   }
+  const groupRoutes = weComGroupRoutes(groups)
+  if (groupRoutes.size && (typeof botDisplayName !== 'string' || !botDisplayName.trim()
+      || botDisplayName !== botDisplayName.trim() || !botDisplayName.isWellFormed())) {
+    throw new TypeError('启用企微授权群须提供机器人显示名称。')
+  }
+  const mentionPattern = groupRoutes.size ? new RegExp(`${RegExp.escape(`@${botDisplayName}`)}(?=\\s|$)`, 'u') : null
   if (typeof onMessage !== 'function') throw new TypeError('onMessage 必须是函数。')
   for (const [name, callback] of Object.entries({ onConnected, onOnline, onOffline, onError })) {
     if (callback !== undefined && typeof callback !== 'function') {
@@ -111,7 +146,7 @@ export function startWeComTransport({
   }
 
   let connected = false
-  let authenticated = false
+  let subscription = null
   let stopped = false
   const listeners = []
 
@@ -121,9 +156,9 @@ export function startWeComTransport({
   }
 
   function markOffline(reason) {
-    if (!connected && !authenticated) return
+    if (!connected && !subscription) return
     connected = false
-    authenticated = false
+    subscription = null
     notify(onOffline, {
       reason: safeMessage(reason, secrets),
       disconnectedAt: new Date(Date.now()).toISOString(),
@@ -138,8 +173,8 @@ export function startWeComTransport({
   })
 
   listen('authenticated', () => {
-    if (stopped || authenticated) return
-    authenticated = true
+    if (stopped || subscription) return
+    subscription = {}
     notify(onOnline, { authenticatedAt: new Date(Date.now()).toISOString() })
     writeLog('info', '企微 Gateway 已认证。')
   })
@@ -149,8 +184,9 @@ export function startWeComTransport({
   listen('event.disconnected_event', () => markOffline('server_disconnected'))
   listen('error', reportError)
   listen('message.text', frame => {
-    if (stopped) return
-    const message = validTextFrame(frame, { botId, allowedSenderId, authenticated })
+    const activeSubscription = subscription
+    if (stopped || !activeSubscription) return
+    const message = validTextFrame(frame, { botId, allowedSenderId, groupRoutes, mentionPattern })
     if (!message) return
 
     const receivedAt = Date.now()
@@ -159,11 +195,13 @@ export function startWeComTransport({
       providerSenderId: message.providerSenderId,
       providerConversationId: message.providerConversationId,
       providerMessageId: message.providerMessageId,
+      conversationType: message.conversationType,
+      mentionsBot: message.mentionsBot,
       text: message.text,
-      occurredAt: null,
+      occurredAt: message.occurredAt,
       receivedAt,
       reply: async text => {
-        if (stopped || !authenticated) throw new Error('企微连接当前未认证，无法回复。')
+        if (stopped || subscription !== activeSubscription) throw new Error('企微回复上下文已失效。')
         if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > maximumReplyBytes) {
           throw new TypeError('企微回复内容必须为不超过 20 KiB 的文本。')
         }
@@ -174,7 +212,10 @@ export function startWeComTransport({
         } catch (error) {
           throw new Error(safeMessage(error instanceof Error ? error.message : error, secrets))
         }
-        if (acknowledgement?.errcode !== 0) throw new Error('企微回复未收到成功确认。')
+        if (acknowledgement?.errcode !== 0
+            || (acknowledgement.headers?.req_id !== undefined && acknowledgement.headers.req_id !== replyFrame.headers.req_id)) {
+          throw new Error('企微回复未收到成功确认。')
+        }
         return { accepted: true, acknowledgedAt: new Date(Date.now()).toISOString() }
       },
     }

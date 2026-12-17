@@ -62,7 +62,7 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
           aria-expanded={menuOpen} aria-controls="sidebar" onClick={() => setMenuOpen(value => !value)}>
           <Icon name="menu" />
         </button>
-        <button type="button" className="brand" aria-label="消息工作台，打开事项看板" onClick={() => {
+        <button type="button" className="brand" data-page="board" aria-label="消息工作台，打开事项看板" onClick={() => {
           setMenuOpen(false)
           onSelectSection('board')
         }}>
@@ -88,29 +88,20 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
           <button type="button" className="button primary topbar-paste" onClick={onCompose} disabled={!workspace}>
             <Icon name="plus" />粘贴消息
           </button>
-          <details className="workbench-account" onKeyDown={event => {
-            if (event.key === 'Escape' && event.currentTarget.open) {
-              event.currentTarget.open = false
-              event.currentTarget.querySelector('summary').focus()
-            }
-          }}>
-            <summary className="button identity" data-testid="account-menu-toggle" aria-label={`${identity}，账号菜单`}>
-              <span className="avatar" aria-hidden="true">{[...username][0]}</span>
-              <span className="identity-label">{identity}</span>
-            </summary>
-            <div className="account-actions panel">
-              <button type="button" className="button quiet compact" disabled={!workspace} onClick={event => {
-                event.currentTarget.closest('details').open = false
-                onSelectSection('workspace')
-              }}>工作区设置</button>
-              <button type="button" className="button quiet compact" data-testid="logout-button" onClick={onLogout}>退出</button>
-            </div>
-          </details>
+          <button type="button" className="button identity" id="identity" data-page="workspace" aria-label={`${identity}，打开工作区设置`}
+            disabled={!workspace} onClick={() => {
+              setMenuOpen(false)
+              onSelectSection('workspace')
+            }}>
+            <span className="avatar" aria-hidden="true">{[...username][0]}</span>
+            <span className="identity-label">{identity}</span>
+          </button>
+          <button type="button" className="button quiet topbar-logout" data-testid="logout-button" onClick={onLogout}>退出</button>
         </div>
       </header>
       <div className="app-shell">
         <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
-          <nav aria-label="工作台导航">
+          <nav id="navigation" aria-label="工作台导航">
             {navigation.map(group => (
               <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
                 <p className="nav-caption" aria-hidden="true">{group.label}</p>
@@ -119,7 +110,7 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
                   const enabled = workspace || page === 'simulator'
                   const count = page === 'review' ? overview?.awaitingReview : page === 'notices' ? overview?.unreadNotifications : 0
                   return (
-                    <button key={page} type="button" className="nav-item" aria-current={page === section ? 'page' : undefined}
+                    <button key={page} type="button" className="nav-item" data-page={page} aria-current={page === section ? 'page' : undefined}
                       disabled={!enabled} onClick={() => {
                         setMenuOpen(false)
                         if (page === 'simulator') onOpenDemo('simulator')

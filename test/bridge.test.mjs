@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
@@ -11,6 +12,8 @@ import { createAccessServices } from '../server/access/index.mjs'
 import { hashPassword } from '../server/access/password.mjs'
 import { createLocalAccount } from '../server/local/accounts.mjs'
 import { buildLocalWeb, createLocalHttp } from '../server/local/http.mjs'
+import { createLiveDirectBridge } from '../server/bridge/live-direct.mjs'
+import { startWeComTransport } from '../server/bridge/wecom-transport.mjs'
 import { initializeInstance } from '../server/storage/initialize.mjs'
 import { migrateDatabase } from '../server/storage/migrate.mjs'
 import { openSQLite } from '../server/storage/sqlite.mjs'
@@ -112,6 +115,7 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     const headers = suppliedHeaders ?? signedHeaders(signingSecret, method, url, payload, {
       requestKeyId: signingKeyId,
       host: fixtureAuthority,
+      timestampText: String(Math.floor(clock / 1000)),
     })
     if (payload.length > 0) headers['content-type'] = 'application/json'
     return app.inject({
@@ -172,7 +176,12 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     return `/bridge/v1/connections/${connectionId}/state`
   }
 
-  async function reportOnline({ includeGroup = false } = {}) {
+  async function reportOnline({
+    includeGroup = false,
+    directConversationId = 'synthetic-direct-conversation',
+    groupConversationId = 'synthetic-group-conversation',
+    providerSenderId = 'synthetic-sender',
+  } = {}) {
     const binding = await request('PUT', statePath(), {
       authorizationVersion: connection.authorizationVersion,
       gatewayVersion: 'synthetic-gateway-1',
@@ -189,20 +198,20 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
       },
       conversations: [
         {
-          providerConversationId: 'synthetic-direct-conversation',
+          providerConversationId: directConversationId,
           type: 'direct',
           displayName: '合成私聊',
           verifiedAt: timestamp,
         },
         ...(includeGroup ? [{
-          providerConversationId: 'synthetic-group-conversation',
+          providerConversationId: groupConversationId,
           type: 'group',
           displayName: '合成授权群',
           verifiedAt: timestamp,
         }] : []),
       ],
       senders: [{
-        providerSenderId: 'synthetic-sender',
+        providerSenderId,
         displayName: '合成发送者',
         verifiedAt: timestamp,
       }],
@@ -232,6 +241,29 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     })
     return access.connections.list(owner.userId, owner.workspaceId, {}).items
       .find(item => item.id === connection.id)
+  }
+
+  async function enableRegisteredConnection() {
+    const latestConnections = await adminRequest('GET', `/api/v1/workspaces/${owner.workspaceId}/connections`)
+    assert.equal(latestConnections.statusCode, 200, latestConnections.body)
+    const latest = latestConnections.json().items.find(item => item.id === connection.id)
+    assert.ok(latest, '连接列表包含刚完成核验的连接')
+
+    const enabled = await adminRequest('PATCH',
+      `/api/v1/workspaces/${owner.workspaceId}/connections/${connection.id}`, {
+        expectedVersion: latest.version,
+        action: 'enable',
+      })
+    assert.equal(enabled.statusCode, 200, enabled.body)
+    assert.equal(enabled.json().status, 'enabled')
+    connection.authorizationVersion = enabled.json().authorizationVersion
+    connection.version = enabled.json().version
+
+    const state = await request('GET', statePath())
+    assert.equal(state.statusCode, 200, state.body)
+    assert.equal(state.json().status, 'enabled')
+    assert.equal(state.json().authorizationVersion, connection.authorizationVersion)
+    return enabled.json()
   }
 
   await openDatabase()
@@ -284,6 +316,7 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     get access() { return access },
     get database() { return database },
     advanceTime(ms) { clock += ms },
+    setClock(value) { clock = value },
     owner,
     connection,
     outsideConnection,
@@ -294,6 +327,7 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     restart,
     reportOnline,
     grantConnectionAccess,
+    enableRegisteredConnection,
     get app() { return app },
     authority: fixtureAuthority,
     adminUsername,
@@ -311,27 +345,7 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
 
       await reportOnline({ includeGroup })
       grantConnectionAccess()
-
-      const latestConnections = await adminRequest('GET', `/api/v1/workspaces/${owner.workspaceId}/connections`)
-      assert.equal(latestConnections.statusCode, 200, latestConnections.body)
-      const latest = latestConnections.json().items.find(item => item.id === connection.id)
-      assert.ok(latest, '连接列表包含刚完成核验的连接')
-
-      const enabled = await adminRequest('PATCH',
-        `/api/v1/workspaces/${owner.workspaceId}/connections/${connection.id}`, {
-          expectedVersion: latest.version,
-          action: 'enable',
-        })
-      assert.equal(enabled.statusCode, 200, enabled.body)
-      assert.equal(enabled.json().status, 'enabled')
-      connection.authorizationVersion = enabled.json().authorizationVersion
-      connection.version = enabled.json().version
-
-      const state = await request('GET', statePath())
-      assert.equal(state.statusCode, 200, state.body)
-      assert.equal(state.json().status, 'enabled')
-      assert.equal(state.json().authorizationVersion, connection.authorizationVersion)
-      return enabled.json()
+      return enableRegisteredConnection()
     },
     event(providerMessageId = randomUUID(), text = '请整理这条合成消息', {
       conversationType = 'direct',
@@ -959,6 +973,230 @@ test('企微群许可在实际消费时核对当前审批摘要并要求可信 @
   })
   const rejectedMention = await fixture.request('POST', eventPath, missingMention)
   assertProblem(rejectedMention, 422, 'SOURCE_UNVERIFIED')
+})
+
+test('同一个已认证企微连接交替收件本人私聊和获准群，并按原 req_id 回执各自会话', async t => {
+  const fixture = await createBridgeFixture(t)
+  const senderId = 'probe-wecom-sender'
+  const groupId = 'probe-wecom-group'
+  const directMessageId = 'probe-direct-message'
+  const groupMessageId = 'probe-group-message'
+
+  fixture.setClock(Math.floor(Date.now() / 1000) * 1000 - 2_000)
+  await fixture.reportOnline({
+    includeGroup: true,
+    directConversationId: senderId,
+    groupConversationId: groupId,
+    providerSenderId: senderId,
+  })
+
+  const { access, owner, database } = fixture
+  const conversations = access.conversations.listConversations(
+    owner.userId, owner.workspaceId, fixture.connection.id, {},
+  ).items
+  const direct = conversations.find(conversation => conversation.type === 'direct')
+  const group = conversations.find(conversation => conversation.type === 'group')
+  assert.ok(direct)
+  assert.ok(group)
+  assert.deepEqual(
+    [group.allowIntake, group.allowQuery, group.allowReply],
+    [false, false, false],
+    '新核验群不得继承任何会话许可',
+  )
+
+  access.conversations.putConversation(owner.userId, owner.workspaceId, fixture.connection.id, direct.id, {
+    expectedVersion: direct.version,
+    allowIntake: true,
+    allowQuery: true,
+    allowReply: true,
+  })
+  access.conversations.putConversation(owner.userId, owner.workspaceId, fixture.connection.id, group.id, {
+    expectedVersion: group.version,
+    allowIntake: true,
+    allowQuery: true,
+    allowReply: true,
+  })
+  const sender = access.conversations.listSenders(
+    owner.userId, owner.workspaceId, fixture.connection.id, {},
+  ).items[0]
+  access.conversations.putSender(owner.userId, owner.workspaceId, fixture.connection.id, sender.senderRef, {
+    expectedVersion: sender.version,
+    memberUserId: owner.userId,
+  })
+  await fixture.enableRegisteredConnection()
+
+  const client = {
+    async request(method, url, body) {
+      const response = await fixture.request(method, url, body)
+      if (response.statusCode >= 400) {
+        const error = new Error(`bridge request failed (${response.statusCode})`)
+        error.status = response.statusCode
+        throw error
+      }
+      return { status: response.statusCode, data: response.json() }
+    },
+  }
+  const logs = []
+  const groupRoute = {
+    providerConversationId: groupId,
+    displayName: '合成授权群',
+    verifiedAt: timestamp,
+    allowedSenderIds: [senderId],
+  }
+  const liveBridge = createLiveDirectBridge({
+    client,
+    connectionId: fixture.connection.id,
+    channel: 'wecom',
+    providerAccountId: 'synthetic-provider-account',
+    senderId,
+    gatewayVersion: 'synthetic-gateway-1',
+    pluginVersion: 'synthetic-wecom-1',
+    acceptUndatedLiveWeCom: true,
+    groups: [groupRoute],
+    verifiedAt: timestamp,
+    record: entry => logs.push(entry),
+  })
+
+  let clientRef
+  class FakeWeComClient extends EventEmitter {
+    constructor(options) {
+      super()
+      this.options = options
+      this.replyCalls = []
+    }
+
+    connect() {}
+    disconnect() {}
+
+    async replyStream(frame, streamId, content, finish) {
+      this.replyCalls.push({ frame, streamId, content, finish })
+      return { errcode: 0, headers: { req_id: frame.headers.req_id } }
+    }
+  }
+
+  const transport = startWeComTransport({
+    WSClient: class extends FakeWeComClient {
+      constructor(options) {
+        super(options)
+        clientRef = this
+      }
+    },
+    botId: 'probe-wecom-bot',
+    secret: 'synthetic-test-secret',
+    allowedSenderId: senderId,
+    botDisplayName: '现场探测机器人',
+    groups: [groupRoute],
+    onOnline: () => liveBridge.onOnline(),
+    onOffline: () => liveBridge.onOffline(),
+    onMessage: message => liveBridge.onMessage(message),
+  })
+
+  async function waitFor(predicate, label) {
+    const deadline = Date.now() + 5_000
+    while (Date.now() < deadline) {
+      if (predicate()) return
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.fail(`等待超时：${label}；桥接日志=${JSON.stringify(logs)}`)
+  }
+
+  function messageFrame({ chatType, chatId, messageId, requestId, content, createTime }) {
+    return {
+      cmd: 'aibot_msg_callback',
+      headers: { req_id: requestId },
+      body: {
+        aibotid: 'probe-wecom-bot',
+        chattype: chatType,
+        msgtype: 'text',
+        msgid: messageId,
+        from: { userid: senderId },
+        chatid: chatId,
+        text: { content },
+        ...(createTime === undefined ? {} : { create_time: createTime }),
+      },
+    }
+  }
+
+  try {
+    clientRef.emit('connected')
+    clientRef.emit('authenticated')
+    await waitFor(() => logs.some(entry => entry.action === 'gateway_reported' && entry.status === 'enabled'),
+      '签名桥接在线且授权仍启用')
+
+    clientRef.emit('message.text', messageFrame({
+      chatType: 'single',
+      chatId: senderId,
+      messageId: directMessageId,
+      requestId: 'probe-direct-req',
+      content: '本人私聊合成原文',
+    }))
+    await waitFor(() => clientRef.replyCalls.length === 1, '本人私聊收到同帧回复')
+
+    clientRef.emit('message.text', messageFrame({
+      chatType: 'group',
+      chatId: groupId,
+      messageId: groupMessageId,
+      requestId: 'probe-group-req',
+      content: '@现场探测机器人 群聊合成原文',
+      createTime: Math.floor(Date.now() / 1000),
+    }))
+    await waitFor(() => clientRef.replyCalls.length === 2, '授权群 @ 收到同帧回复')
+    await waitFor(() => logs.filter(entry => entry.action === 'reply_receipt' && entry.state === 'accepted').length === 2,
+      '两条投递均得到 accepted 回执')
+
+    assert.deepEqual(clientRef.replyCalls.map(call => call.frame.headers.req_id), [
+      'probe-direct-req',
+      'probe-group-req',
+    ])
+    assert.deepEqual(clientRef.replyCalls.map(call => call.content), [
+      '已收到，原文已保存。',
+      '已收到，原文已保存。',
+    ])
+    assert.ok(clientRef.replyCalls.every(call => call.finish === true))
+
+    const sources = database.prepare(`
+      SELECT conversation_id, external_message_id, sender_id, original_text
+      FROM raw_messages
+      WHERE connection_id = ? AND external_message_id IN (?, ?)
+    `).all(fixture.connection.id, directMessageId, groupMessageId)
+    assert.equal(sources.length, 2)
+    const sourceById = new Map(sources.map(source => [source.external_message_id, source]))
+    assert.deepEqual({ ...sourceById.get(directMessageId) }, {
+      conversation_id: senderId,
+      external_message_id: directMessageId,
+      sender_id: senderId,
+      original_text: '本人私聊合成原文',
+    })
+    assert.deepEqual({ ...sourceById.get(groupMessageId) }, {
+      conversation_id: groupId,
+      external_message_id: groupMessageId,
+      sender_id: senderId,
+      original_text: '群聊合成原文',
+    })
+
+    const receipts = database.prepare(`
+      SELECT r.external_message_id, ca.provider_conversation_id, d.state, a.state AS attempt_state,
+        a.receipt_json
+      FROM raw_messages r
+      JOIN messages m ON m.workspace_id = r.workspace_id AND m.raw_id = r.id
+      JOIN bridge_events e ON e.workspace_id = m.workspace_id AND e.message_id = m.id
+      JOIN bridge_deliveries d ON d.event_id = e.id
+      JOIN bridge_delivery_attempts a ON a.delivery_id = d.id
+      JOIN conversation_access ca ON ca.id = d.conversation_id
+      WHERE r.connection_id = ? AND r.external_message_id IN (?, ?)
+    `).all(fixture.connection.id, directMessageId, groupMessageId)
+    assert.equal(receipts.length, 2)
+    for (const receipt of receipts) {
+      assert.equal(receipt.provider_conversation_id,
+        receipt.external_message_id === directMessageId ? senderId : groupId)
+      assert.equal(receipt.state, 'accepted')
+      assert.equal(receipt.attempt_state, 'accepted')
+      assert.equal(JSON.parse(receipt.receipt_json).outcome, 'accepted')
+    }
+  } finally {
+    transport.stop()
+    await liveBridge.stop()
+  }
 })
 
 test('停用后须重新确认在线，重新启用也无法恢复旧许可或回放旧消息', async t => {

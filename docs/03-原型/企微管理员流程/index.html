@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#12213b">
+  <meta name="description" content="消息工作台 P3 全界面确认版，含企业微信管理员流程。">
+  <title>消息工作台 · P3 全界面确认版</title>
+  <link rel="stylesheet" href="../prototype.css">
+  <link rel="stylesheet" href="../channels.css">
+  <link rel="stylesheet" href="../setup.css">
+  <link rel="stylesheet" href="../board.css">
+  <link rel="stylesheet" href="../workspace.css">
+  <link rel="stylesheet" href="../visual.css">
+  <link rel="stylesheet" href="../visual-work.css">
+  <link rel="stylesheet" href="../visual-settings.css">
+  <link rel="stylesheet" href="auth.css">
+  <link rel="stylesheet" href="groups.css">
+  <script src="../model.js" defer></script>
+  <script src="../channels.js" defer></script>
+  <script src="../setup.js" defer></script>
+  <script src="draft.js" defer></script>
+  <script src="../app.js" defer></script>
+</head>
+<body class="draft-flow">
+  <main id="draft-login" class="draft-login" aria-labelledby="draft-login-title">
+    <div class="draft-login-card">
+      <section class="draft-login-story" aria-labelledby="draft-login-story-title">
+        <div class="draft-login-brand">
+          <span class="brand-mark" aria-hidden="true"><i></i></span>
+          <span class="brand-name">消息工作台</span>
+        </div>
+
+        <div class="draft-login-story-copy">
+          <h2 id="draft-login-story-title">企微连接管理</h2>
+          <p class="draft-login-story-description">查看已登记群聊、编辑权限并管理企微连接。</p>
+        </div>
+
+        <p class="draft-login-story-footer">原型确认版 <span aria-hidden="true">·</span> 离线演示</p>
+      </section>
+
+      <section class="draft-login-panel" aria-labelledby="draft-login-title">
+        <header class="draft-login-heading">
+          <h1 id="draft-login-title">管理员登录</h1>
+        </header>
+
+        <form id="draft-login-form" class="draft-login-form" autocomplete="off">
+          <label class="draft-login-label" for="draft-username">账号</label>
+          <input class="input draft-login-input" id="draft-username" name="username" type="text"
+            placeholder="请输入演示管理员账号" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+
+          <label class="draft-login-label" for="draft-password">口令</label>
+          <input class="input draft-login-input" id="draft-password" name="password" type="password"
+            placeholder="请输入演示口令" autocomplete="off" required>
+
+          <p id="draft-login-status" class="banner draft-login-status" role="status" aria-live="polite" hidden></p>
+
+          <button class="button primary draft-login-submit" type="submit">登录</button>
+
+          <div class="draft-login-demo">
+            <p id="draft-login-hint">演示数据保存在本机浏览器。</p>
+            <button class="button secondary compact draft-login-fill" id="draft-fill-login" type="button"
+              aria-describedby="draft-login-hint">填入演示账号</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <div id="draft-workbench" hidden>
+    <a class="skip-link" href="#page-content">跳到主要内容</a>
+    <header class="topbar">
+      <button type="button" class="button icon-only menu-toggle" data-action="menu" aria-label="打开导航"
+        aria-expanded="false" aria-controls="sidebar"><i class="ico ico-menu" aria-hidden="true"></i></button>
+      <button type="button" class="brand" data-action="goto" data-page="board" aria-label="消息工作台，打开事项看板">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span class="brand-name">消息工作台</span>
+      </button>
+      <label class="workgroup-control" for="workspace-picker">
+        <span class="sr-only">当前工作区</span>
+        <span class="workspace-mark" id="workspace-mark" aria-hidden="true"></span>
+        <select class="workgroup-picker" id="workspace-picker"></select>
+      </label>
+      <div class="topbar-actions">
+        <button type="button" class="button quiet guide-trigger" data-action="guide">
+          <i class="ico ico-play" aria-hidden="true"></i>场景演示
+        </button>
+        <button type="button" class="button primary topbar-paste" data-action="paste">
+          <i class="ico ico-plus" aria-hidden="true"></i>粘贴消息
+        </button>
+        <button type="button" class="button identity" id="identity" data-action="goto" data-page="workspace"></button>
+        <button type="button" class="button quiet draft-topbar-logout" data-action="draft-logout">退出</button>
+      </div>
+    </header>
+
+    <div class="app-shell">
+      <aside id="sidebar" class="sidebar">
+        <nav id="navigation" aria-label="工作台导航"></nav>
+        <div class="sidebar-foot">
+          <span class="demo-dot" aria-hidden="true"></span>
+          <span>原型确认版 <small>P3 · 离线演示</small></span>
+          <button type="button" class="button quiet compact mobile-logout" data-action="draft-logout">退出</button>
+        </div>
+      </aside>
+      <button type="button" class="mobile-scrim" data-action="menu" aria-label="关闭导航" hidden></button>
+      <main id="page-content" class="main-shell" tabindex="-1"></main>
+    </div>
+
+    <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <span class="toast-message" id="toast-message"></span>
+      <button class="toast-close" type="button" data-action="close-toast" aria-label="关闭提示">×</button>
+    </div>
+  </div>
+
+  <noscript><p class="noscript">请启用 JavaScript 体验企微管理员流程原型。</p></noscript>
+</body>
+</html>

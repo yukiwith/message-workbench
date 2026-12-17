@@ -157,7 +157,8 @@ async function waitForDebugPort(profileDirectory, child, timeoutMs = 20_000) {
       const port = Number(portText)
       if (Number.isInteger(port) && port >= 1024 && port <= 65535) return port
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error
+      // Chrome can briefly lock the file while writing the port on Windows.
+      if (error.code !== 'ENOENT' && error.code !== 'EBUSY') throw error
     }
     await new Promise(resolve => setTimeout(resolve, 100))
   }

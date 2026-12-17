@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import Fastify from 'fastify'
 import test from 'node:test'
+import { launchHeadlessChromePage } from '../scripts/headless-chrome.mjs'
 import { registerAccessRoutes } from '../server/access/routes.mjs'
 import { createAccessServices } from '../server/access/index.mjs'
 import { hashPassword } from '../server/access/password.mjs'
 import { workspacePermissions } from '../server/access/permissions.mjs'
+import { LOOPBACK } from '../server/local/directory.mjs'
+import { buildLocalWeb, createLocalHttp } from '../server/local/http.mjs'
 import { initializeInstance } from '../server/storage/initialize.mjs'
 import { migrateDatabase } from '../server/storage/migrate.mjs'
 import { openSQLite } from '../server/storage/sqlite.mjs'
@@ -696,4 +700,121 @@ test('会话查询授权要求有效 query 与 reply capability', async t => {
   )
   assert.equal(unverifiedReply.status, 409, unverifiedReply.text)
   assert.equal(unverifiedReply.body.code, 'CAPABILITY_UNAVAILABLE')
+})
+
+test('正式渠道页按版本读取、校验并保存已登记企微群权限', {
+  timeout: 120_000,
+  skip: process.env.MESSAGE_WORKBENCH_CHROME_E2E !== '1' || process.platform !== 'win32'
+    ? '需在 Windows 启用隔离 Chrome 页面验收' : false,
+}, async t => {
+  const fixture = await openConversationFixture(t)
+  const { access, owner } = fixture
+  const registered = fixture.createConnection(owner.workspaceId, {
+    label: '企业微信智能机器人',
+    conversationRefs: [
+      { providerConversationId: 'group-web', displayName: '发布测试群', type: 'group' },
+      { providerConversationId: 'direct-web', displayName: '发布成员私聊', type: 'direct' },
+    ],
+  })
+  const group = registered.conversation('group-web')
+  const readGroup = () => access.conversations.listConversations(owner.userId, owner.workspaceId, registered.id, {}).items
+    .find(item => item.id === group.id)
+  const readConnection = () => access.connections.list(owner.userId, owner.workspaceId, {}).items
+    .find(item => item.id === registered.id)
+  const files = await buildLocalWeb()
+  const reservation = createServer()
+  await new Promise((resolve, reject) => reservation.once('error', reject).listen(0, LOOPBACK, resolve))
+  const { port } = reservation.address()
+  await new Promise((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()))
+  const app = createLocalHttp({ port, files, databaseReady: () => true, getAccess: () => access })
+  let browser
+
+  try {
+    const url = await app.listen({ host: LOOPBACK, port })
+    browser = await launchHeadlessChromePage(url)
+    const { connection } = browser
+    const evaluate = (fn, ...args) => connection.evaluate(`(${fn})(...${JSON.stringify(args)})`)
+    const waitFor = async (description, fn, ...args) => {
+      const until = Date.now() + 10_000
+      while (Date.now() < until) {
+        if (await evaluate(fn, ...args)) return
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      assert.fail(description)
+    }
+    const click = selector => waitFor(`可点击 ${selector}`, value => {
+      const node = document.querySelector(value)
+      if (!node?.getClientRects().length || node.disabled) return false
+      node.click()
+      return true
+    }, selector)
+
+    await waitFor('真实登录表单已出现', () => Boolean(document.querySelector('#login-username')))
+    await evaluate(credentials => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      for (const [selector, value] of Object.entries(credentials)) {
+        const input = document.querySelector(selector)
+        setValue.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }, { '#login-username': 'query-owner', '#login-password': password })
+    await click('[data-testid="login-submit"]')
+    await click('#navigation [data-page="channels"]')
+    await click('.channel-card[data-channel="wecom"] .groups-link')
+    await waitFor('群聊列表已读取已登记测试群', () => document.querySelector('.groups-table tbody')?.innerText.includes('发布测试群'))
+    assert.equal(await evaluate(() => document.querySelector('.groups-table tbody').innerText.includes('发布成员私聊')), false)
+    assert.equal(await evaluate(() => location.hash), `#channels/groups/${registered.id}`)
+
+    const puts = []
+    connection.on('Network.requestWillBeSent', ({ request }) => {
+      if (request.method === 'PUT' && new URL(request.url).pathname === conversationPath(owner.workspaceId, registered.id, group.id)) {
+        puts.push(JSON.parse(request.postData))
+      }
+    })
+    await click('.groups-table .group-action .button')
+    await click('.permissions-form [name="allowQuery"]')
+    await click('#save-permissions')
+    await waitFor('开启查询时提示同时允许回复', () => document.querySelector('dialog[open] [role="alert"]')?.innerText.includes('同时允许回复'))
+    assert.equal(puts.length, 0, '非法组合在发起保存前提示')
+
+    access.conversations.putConversation(owner.userId, owner.workspaceId, registered.id, group.id, {
+      expectedVersion: group.version, allowIntake: true, allowQuery: false, allowReply: false,
+    })
+    const beforeSave = readConnection()
+    await click('.permissions-form [name="allowReply"]')
+    await click('#save-permissions')
+    await waitFor('权限版本冲突后提示重新读取', () => [...document.querySelectorAll('[role="alert"], [role="status"]')]
+      .some(node => node.innerText.includes('权限已被其他操作更新')))
+    assert.equal(readGroup().allowQuery, false)
+
+    await click('.groups-table .group-action .button')
+    assert.equal(await evaluate(() => document.querySelector('.permissions-form [name="allowIntake"]').checked), true)
+    await click('.permissions-form [name="allowReply"]')
+    await click('.permissions-form [name="allowQuery"]')
+    await click('#save-permissions')
+    await waitFor('成功后群聊列表回显三项权限', () => {
+      const chips = [...document.querySelectorAll('.groups-table .group-permission .chip[data-tone="green"]')]
+      return chips.length === 3 && !document.querySelector('dialog[open]')
+    })
+    assert.deepEqual(puts, [
+      { expectedVersion: group.version, allowIntake: false, allowQuery: true, allowReply: true },
+      { expectedVersion: group.version + 1, allowIntake: true, allowQuery: true, allowReply: true },
+    ])
+    assert.equal(readGroup().version, group.version + 2)
+    assert.equal(readGroup().allowQuery, true)
+    assert.equal(readConnection().version, beforeSave.version + 1)
+
+    await connection.command('Page.reload')
+    await waitFor('刷新后从正式群聊路由读回三项权限', () =>
+      document.querySelectorAll('.groups-table .group-permission .chip[data-tone="green"]').length === 3)
+    await connection.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    assert.equal(await evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '群聊页适配窄屏')
+    await click('.groups-back')
+    await waitFor('返回渠道连接', () => location.hash === '#channels' && Boolean(document.querySelector('.channel-grid')))
+    await click('.menu-toggle')
+    await click('.sidebar .mobile-logout')
+    await waitFor('管理员退出后回到登录页', () => Boolean(document.querySelector('#login-username')))
+  } finally {
+    try { await browser?.close() } finally { await app.close() }
+  }
 })

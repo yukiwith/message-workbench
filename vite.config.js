@@ -3,7 +3,8 @@ import { defineConfig } from 'vite'
 
 const prototypeFiles = [
   'index.html', 'prototype.css', 'channels.css', 'setup.css', 'board.css',
-  'workspace.css', 'model.js', 'channels.js', 'setup.js', 'app.js',
+  'workspace.css', 'visual.css', 'visual-work.css', 'visual-settings.css',
+  'model.js', 'channels.js', 'setup.js', 'app.js',
 ]
 
 export default defineConfig({

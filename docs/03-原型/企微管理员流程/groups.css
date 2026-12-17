@@ -1,0 +1,527 @@
+.draft-groups-page {
+  gap: 18px;
+}
+
+.draft-groups-page > .page-heading {
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+
+.draft-groups-page .page-heading h1 {
+  font-size: clamp(27px, 3vw, 34px);
+  letter-spacing: -0.04em;
+}
+
+.draft-groups-back {
+  justify-self: start;
+  min-height: 35px;
+  margin-inline-start: -9px;
+  gap: 6px;
+  font-weight: 620;
+}
+
+.draft-groups-back > span {
+  font-size: 16px;
+}
+
+.draft-groups-link {
+  flex: none;
+  white-space: nowrap;
+}
+
+.draft-groups-panel {
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+}
+
+.draft-groups-panel-head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.draft-groups-panel-head .channel-card-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.draft-groups-panel-head > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.draft-groups-panel-head h2 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.draft-groups-panel-head p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.draft-groups-panel-head > .chip {
+  white-space: nowrap;
+}
+
+.draft-groups-note {
+  margin: 16px 22px;
+  border-radius: 8px;
+  line-height: 1.65;
+}
+
+.draft-groups-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.draft-groups-table th,
+.draft-groups-table td {
+  padding: 15px 12px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.draft-groups-table thead {
+  color: var(--muted);
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.draft-groups-table thead th {
+  padding-block: 11px;
+  line-height: 1.5;
+}
+
+.draft-groups-table tbody tr > * {
+  transition: background-color 120ms ease;
+}
+
+.draft-groups-table tbody tr:nth-child(even) > * {
+  background: #fbfcff;
+}
+
+.draft-groups-table tbody tr:hover > * {
+  background: var(--blue-soft);
+}
+
+.draft-group-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 640;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.draft-group-icon {
+  display: grid;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid #dfe5fb;
+  border-radius: 8px;
+  color: var(--blue-deep);
+  background: var(--paper);
+}
+
+.draft-group-permission {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.draft-group-permission .chip {
+  min-height: 24px;
+  padding-inline: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.draft-permission-column {
+  display: none;
+}
+
+.draft-group-action .button {
+  min-height: 36px;
+  border-radius: 8px;
+}
+
+@media (min-width: 621px) {
+  .draft-groups-table th:first-child {
+    width: 38%;
+    padding-inline-start: 22px;
+  }
+
+  .draft-groups-table th:nth-child(2),
+  .draft-groups-table th:nth-child(3),
+  .draft-groups-table th:nth-child(4),
+  .draft-groups-table td:nth-child(2),
+  .draft-groups-table td:nth-child(3),
+  .draft-groups-table td:nth-child(4) {
+    width: 15%;
+  }
+
+  .draft-groups-table .draft-group-action {
+    width: 17%;
+    padding-inline-end: 22px;
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+.draft-groups-empty {
+  padding: 22px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.draft-groups-panel > .draft-groups-empty {
+  border-top: 1px solid var(--line);
+}
+
+.dialog:has(.draft-permissions-form) {
+  border-color: var(--line-strong);
+  border-radius: 15px;
+  box-shadow: var(--shadow-float);
+}
+
+.dialog:has(.draft-permissions-form) .dialog-head {
+  gap: 15px;
+  padding: 21px 24px 18px;
+}
+
+.dialog:has(.draft-permissions-form) .dialog-head > div {
+  min-width: 0;
+}
+
+.dialog:has(.draft-permissions-form) .dialog-head h2 {
+  font-size: clamp(20px, 3vw, 23px);
+  font-weight: 710;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+
+.dialog:has(.draft-permissions-form) .dialog-head p {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.draft-permissions-form {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+
+.draft-permissions-form fieldset {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+}
+
+.draft-permission-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 14px;
+  min-height: 76px;
+  padding: 13px 16px;
+  border: 1px solid transparent;
+  color: var(--ink);
+  background: var(--paper);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.draft-permission-option + .draft-permission-option {
+  border-top-color: var(--line);
+}
+
+.draft-permission-option:hover {
+  background: var(--soft);
+}
+
+.draft-permission-option:has(input:checked) {
+  color: var(--ink);
+  background: var(--blue-soft);
+}
+
+.draft-permission-option:focus-within {
+  position: relative;
+  z-index: 1;
+  border-color: var(--focus);
+}
+
+.draft-permission-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.draft-permission-copy strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.45;
+}
+
+.draft-permission-option:has(input:checked) .draft-permission-copy strong {
+  color: var(--blue-deep);
+}
+
+.draft-permission-copy > span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.draft-permission-option input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+
+.draft-permission-option input:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 30%, transparent);
+  outline-offset: 3px;
+}
+
+.draft-permission-option input[aria-invalid="true"] {
+  outline: 2px solid #a63247;
+  outline-offset: 3px;
+}
+
+.draft-permissions-form > .banner {
+  padding: 12px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dialog:has(.draft-permissions-form) #dialog-feedback {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.dialog:has(.draft-permissions-form) .dialog-footer {
+  gap: 10px;
+  padding: 14px 24px;
+}
+
+.dialog:has(.draft-permissions-form) .dialog-footer .button {
+  min-height: 40px;
+  min-width: 96px;
+  border-radius: 8px;
+}
+
+#draft-save-permissions:disabled {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--soft);
+  box-shadow: none;
+}
+
+@media (max-width: 620px) {
+  .draft-groups-page {
+    gap: 13px;
+  }
+
+  .draft-groups-page .page-heading h1 {
+    font-size: 27px;
+  }
+
+  .draft-groups-panel-head {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 14px;
+  }
+
+  .draft-groups-panel-head h2 {
+    font-size: 14px;
+  }
+
+  .draft-groups-panel-head > .chip {
+    font-size: 11px;
+  }
+
+  .draft-groups-note {
+    margin: 12px 14px;
+  }
+
+  .draft-groups-table,
+  .draft-groups-table tbody {
+    display: block;
+  }
+
+  .draft-groups-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .draft-groups-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 8px;
+    min-width: 0;
+    padding: 15px 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .draft-groups-table tbody tr > * {
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .draft-groups-table tbody tr:hover > * {
+    background: transparent;
+  }
+
+  .draft-groups-table tbody tr > th:first-child {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+
+  .draft-groups-table td.draft-group-permission {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 5px;
+    padding: 0;
+    font-size: 12px;
+  }
+
+  .draft-permission-column {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  .draft-groups-table td.draft-group-action {
+    grid-column: 1 / -1;
+    padding: 0;
+    text-align: left;
+  }
+
+  .draft-group-action .button {
+    min-height: 40px;
+    padding-inline: 15px;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-head {
+    padding: 18px 18px 15px;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-body {
+    gap: 12px;
+    padding: 15px 16px 18px;
+  }
+
+  .draft-permissions-form {
+    gap: 12px;
+  }
+
+  .draft-permission-option {
+    gap: 10px;
+    min-height: 72px;
+    padding: 11px 12px;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-footer {
+    padding: 12px 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .draft-groups-panel-head {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .draft-groups-panel-head .channel-card-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .draft-groups-panel-head > .chip {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-head {
+    padding-inline: 15px;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-body {
+    padding-inline: 13px;
+  }
+
+  .draft-permission-option {
+    grid-template-columns: minmax(0, 1fr) 22px;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .draft-permission-copy strong {
+    font-size: 13px;
+  }
+
+  .draft-permission-copy > span {
+    font-size: 11px;
+    line-height: 1.55;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-footer {
+    gap: 8px;
+    padding-inline: 13px;
+  }
+
+  .dialog:has(.draft-permissions-form) .dialog-footer .button {
+    min-width: 84px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draft-groups-table tbody tr > *,
+  .draft-permission-option {
+    transition: none;
+  }
+}

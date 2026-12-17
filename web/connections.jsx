@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRequestKey, listAll, requestJson, workspacePath } from './api.js'
 import { Icon } from './workbench.jsx'
+import { ConnectionGroupsPage } from './connection-groups.jsx'
 
 const profiles = [
-  { channel: 'wecom', label: '企业微信智能机器人', summary: '支持获准的企业微信单聊和主动 @ 的群消息。', trial: 'wecom-dm' },
-  { channel: 'wechat', label: '个人微信 ClawBot', summary: '支持获准的个人微信私聊。', trial: 'wechat-dm' },
+  { channel: 'wecom', label: '企业微信智能机器人', summary: '支持企业微信单聊，以及获准群内由成员主动 @ 的文本提交和会话查询。', trial: 'wecom-dm' },
+  { channel: 'wechat', label: '个人微信 ClawBot', summary: '仅支持个人私聊中的主动提交与同一授权私聊查询。', trial: 'wechat-dm' },
 ]
 const statuses = {
   binding_pending: ['待绑定', 'amber'],
@@ -12,7 +13,7 @@ const statuses = {
   disabled: ['已停用', 'gray'],
   expired: ['授权过期', 'red'],
   revoking: ['撤销中', 'amber'],
-  revoked: ['已撤销', 'gray'],
+  revoked: ['授权已撤销', 'gray'],
 }
 const actions = { enable: '启用连接', disable: '停用连接', revoke: '撤回鉴权' }
 const sections = [['connections', '连接'], ['disclosures', '群摘要审批'], ['incidents', '接入记录']]
@@ -31,7 +32,7 @@ function formatConnectionTime(value, timeZone) {
 }
 
 function closeManagementMenu(trigger) {
-  const menu = trigger.closest('.live-connection-actions')
+  const menu = trigger.closest('.live-connection-actions, .channel-current-menu')
   if (!menu) return trigger
   menu.open = false
   return menu.querySelector('summary') ?? trigger
@@ -41,7 +42,7 @@ function connectionStatus(connection) {
   if (!connection) return ['未绑定', 'gray']
   if (connection.status === 'enabled'
     && ['intake', 'query'].some(ability => connection.capabilities?.[ability] !== 'available')) {
-    return ['部分可用', 'amber']
+    return ['部分能力', 'amber']
   }
   return statuses[connection.status] ?? ['待核验', 'gray']
 }
@@ -62,6 +63,111 @@ function ConnectionCapabilities({ connection, showStatus = false }) {
       : enabled && status === 'conditional' ? [`${label}需核验`, 'amber'] : [`未开放${label}`, 'gray']
     return <span className="chip" key={ability} data-tone={tone}>{text}</span>
   })}</div>
+}
+
+function capabilityIsActive(connection, ability) {
+  return ['available', 'conditional'].includes(connection.capabilities?.[ability])
+}
+
+function useConnectionConversations(workspaceId, connection, canManage, describeError) {
+  const path = connection
+    ? workspacePath(workspaceId, `/connections/${encodeURIComponent(connection.id)}/conversations`)
+    : ''
+  const requestKey = connection ? JSON.stringify([
+    workspaceId,
+    connection.id,
+    connection.version,
+    connection.authorizationVersion,
+    connection.status,
+    connection.capabilities,
+  ]) : `${workspaceId}:none`
+  const keyRef = useRef(requestKey)
+  keyRef.current = requestKey
+  const shouldLoad = canManage && Boolean(connection && path)
+  const [reload, setReload] = useState(0)
+  const [state, setState] = useState({ key: '', items: [], loading: false, error: '' })
+
+  useEffect(() => {
+    if (!shouldLoad) {
+      setState({ key: requestKey, items: [], loading: false, error: '' })
+      return undefined
+    }
+
+    const controller = new AbortController()
+    let active = true
+    setState(previous => ({
+      key: requestKey,
+      items: previous.key === requestKey ? previous.items : [],
+      loading: true,
+      error: '',
+    }))
+
+    async function read() {
+      try {
+        const items = await listAll(path, { signal: controller.signal })
+        if (!active || controller.signal.aborted || keyRef.current !== requestKey) return
+        setState({ key: requestKey, items, loading: false, error: '' })
+      } catch (error) {
+        if (active && !controller.signal.aborted && keyRef.current === requestKey) {
+          setState({ key: requestKey, items: [], loading: false, error: describeError(error) })
+        }
+      }
+    }
+
+    void read()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [path, requestKey, shouldLoad, describeError, reload])
+
+  return {
+    list: state.key === requestKey ? state : { key: requestKey, items: [], loading: Boolean(canManage && connection), error: '' },
+    refresh: () => setReload(value => value + 1),
+  }
+}
+
+function ConnectionSessions({ workspaceId, connection, canManage, describeError, connectionsLoading }) {
+  const { list, refresh } = useConnectionConversations(workspaceId, connection, canManage, describeError)
+
+  if (!canManage) return <p className="channel-no-sessions muted small">查看授权会话详情需要连接管理权限。</p>
+  if (connectionsLoading && !connection) return <p className="channel-no-sessions muted small" role="status">正在读取授权会话…</p>
+  if (!connection) return <p className="channel-no-sessions muted small">当前没有已授权会话。绑定后会在此显示会话范围和能力。</p>
+  if (list.loading && !list.items.length) return <p className="channel-no-sessions muted small" role="status">正在读取授权会话…</p>
+  if (list.error) return <div className="banner" data-tone="warning" role="alert">
+    <p>无法读取授权会话。{list.error}</p>
+    <button type="button" className="button secondary compact" onClick={refresh}>重新读取</button>
+  </div>
+  if (list.items.length === 0) return <p className="channel-no-sessions muted small">当前没有已授权会话。绑定后会在此显示会话范围和能力。</p>
+
+  const unavailableNote = {
+    binding_pending: '尚未绑定',
+    disabled: '连接已停用',
+    expired: '授权已过期',
+    revoking: '撤回进行中',
+    revoked: '授权已撤销',
+  }[connection.status]
+
+  return <div className="channel-session-list" aria-busy={list.loading}>
+    {list.items.map(conversation => {
+      const canReceive = connection.status === 'enabled'
+        && conversation.allowIntake && capabilityIsActive(connection, 'intake')
+      const canQuery = connection.status === 'enabled'
+        && conversation.allowQuery && conversation.allowReply
+        && capabilityIsActive(connection, 'query') && capabilityIsActive(connection, 'reply')
+      const typeLabel = conversation.type === 'group' ? '群聊' : conversation.type === 'direct' ? '单聊' : '会话'
+      return <div className="channel-session-row" key={conversation.id} data-conversation-id={conversation.id}>
+        <div className="channel-session-name">
+          <div className="channel-session-copy"><strong>{conversation.label || conversation.id}</strong>
+            <span className="muted small">{typeLabel}{unavailableNote ? ` · ${unavailableNote}` : ''}</span></div>
+          <div className="channel-session-flags">
+            <span className="chip" data-tone={canReceive ? 'green' : 'gray'}>{canReceive ? '可收件' : '未开放收件'}</span>
+            <span className="chip" data-tone={canQuery ? 'green' : 'gray'}>{canQuery ? '可查询' : '未开放查询'}</span>
+          </div>
+        </div>
+      </div>
+    })}
+  </div>
 }
 
 function useConnectionRecords(workspaceId, describeError, pollForRevoking = false) {
@@ -131,7 +237,15 @@ export function ConnectionOverview({ workspaceId, describeError }) {
   </div>
 }
 
-export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, onGoInbox }) {
+export function ChannelsPage({
+  workspace,
+  csrfToken,
+  describeError,
+  onOpenDemo,
+  onGoInbox,
+  groupConnectionId = '',
+  onSelectGroupConnection = () => {},
+}) {
   const { list, path, refresh } = useConnectionRecords(workspace.id, describeError, true)
   const manage = workspace.permissions?.includes('connections:manage')
   const [section, setSection] = useState('connections')
@@ -143,11 +257,13 @@ export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, 
   const channelHeadings = useRef({})
   const busyRef = useRef(false)
   const focusOnClose = useRef(null)
+  const previousGroupConnectionId = useRef(groupConnectionId)
   const previousStatuses = useRef(new Map())
   const requestKeys = useRef(new Map())
 
   useEffect(() => {
     const element = dialog.current
+    if (!element) return
     if (pending && !element.open) {
       element.showModal()
       element.querySelector('.connection-dialog-cancel')?.focus()
@@ -160,6 +276,18 @@ export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, 
       else focus?.element?.focus()
     }
   }, [pending])
+
+  useEffect(() => {
+    const previousId = previousGroupConnectionId.current
+    if (previousId && !groupConnectionId) {
+      window.requestAnimationFrame(() => {
+        const link = [...document.querySelectorAll('[data-group-connection-id]')]
+          .find(element => element.dataset.groupConnectionId === previousId)
+        link?.focus({ preventScroll: true })
+      })
+    }
+    previousGroupConnectionId.current = groupConnectionId
+  }, [groupConnectionId])
 
   useEffect(() => {
     if (!feedback) return undefined
@@ -238,23 +366,30 @@ export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, 
     const actionDisabled = busy || list.loading || Boolean(list.error)
     const canManageConnection = manage && !['revoking', 'revoked'].includes(connection.status)
 
-    return <div className="channel-session-row" key={connection.id} data-current={isCurrent ? 'true' : 'false'}>
-      <div className="channel-session-name connection-row-copy">
+    return <div className={`channel-session-row${isCurrent ? ' channel-current-row' : ''}`} key={connection.id}
+      data-current={isCurrent ? 'true' : 'false'}>
+      <div className={isCurrent ? 'channel-current-copy' : 'channel-session-name connection-row-copy'}>
         <strong>{connection.label}</strong>
         {isCurrent && <span className="small muted">当前连接</span>}
         <ConnectionCapabilities connection={connection} showStatus />
       </div>
-      {canManageConnection && <details className="live-connection-actions" name="connection-actions">
+      {!isCurrent && manage && connection.channel === 'wecom' && !['revoking', 'revoked'].includes(connection.status)
+        && <button type="button" className="button secondary compact groups-link"
+          data-group-connection-id={connection.id}
+          onClick={() => onSelectGroupConnection(connection.id)}>查看已登记群聊</button>}
+      {canManageConnection && <details className={`live-connection-actions${isCurrent ? ' channel-current-menu' : ''}`} name="connection-actions">
         <summary className="button quiet compact" aria-label={`管理 ${connection.label}`}>管理</summary>
-        <div className="account-actions panel">
-          {['enabled', 'binding_pending'].includes(connection.status) && <button type="button" className="button secondary compact"
-            disabled={actionDisabled} onClick={event => {
-              closeManagementMenu(event.currentTarget).focus({ preventScroll: true })
-              void change({ connection, action: 'disable' })
-            }}>{actions.disable}</button>}
-          {connection.status === 'disabled' && enableButton(connection, 'button primary compact')}
-          <button type="button" className="button danger compact" disabled={actionDisabled}
-            onClick={event => openPending({ connection, action: 'revoke' }, event)}>{actions.revoke}</button>
+        <div className={`account-actions panel${isCurrent ? ' channel-current-menu-body' : ''}`}>
+          <div className={isCurrent ? 'channel-management-actions' : undefined}>
+            {['enabled', 'binding_pending'].includes(connection.status) && <button type="button" className="button secondary compact"
+              disabled={actionDisabled} onClick={event => {
+                closeManagementMenu(event.currentTarget).focus({ preventScroll: true })
+                void change({ connection, action: 'disable' })
+              }}>{actions.disable}</button>}
+            {connection.status === 'disabled' && enableButton(connection, 'button primary compact')}
+            <button type="button" className="button danger compact" disabled={actionDisabled}
+              onClick={event => openPending({ connection, action: 'revoke' }, event)}>{actions.revoke}</button>
+          </div>
         </div>
       </details>}
       {connection.status === 'revoking' && <span className="small muted connection-revoking-note">等待 Gateway 确认撤回。</span>}
@@ -263,10 +398,40 @@ export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, 
 
   const revokedConnections = list.items.filter(connection => connection.status === 'revoked')
 
+  if (groupConnectionId) {
+    const connection = list.items.find(item => item.id === groupConnectionId) ?? null
+    return <ConnectionGroupsPage key={`${workspace.id}:${groupConnectionId}`}
+      workspaceId={workspace.id} connectionId={groupConnectionId} connection={connection}
+      connectionStatusView={<ConnectionStatus connection={connection} />}
+      connectionLoading={list.loading && !connection} connectionError={list.error}
+      canManage={manage} csrfToken={csrfToken} describeError={describeError}
+      onBack={() => onSelectGroupConnection('')} onConnectionsChanged={refresh} />
+  }
+
+  function statusNote(connection, revokedCount) {
+    if (!connection) return revokedCount > 0
+      ? { status: 'revoked', text: '授权已撤销，需要重新授权后才能恢复服务。' }
+      : { status: 'unbound', text: '尚未绑定，不会接收新消息或提供会话查询。' }
+    if (connection.status === 'binding_pending') return { status: 'unbound', text: '尚未绑定，不会接收新消息或提供会话查询。' }
+    if (connection.status === 'disabled') return { status: 'disabled', text: '连接已停用，重新启用后才会接收消息和查询。' }
+    if (connection.status === 'expired') return { status: 'expired', text: '授权已过期，需要重新授权。' }
+    if (connection.status === 'revoking') return { status: 'revoked', text: '撤回进行中。Gateway 确认后，连接将停止收件和会话查询。' }
+    if (connection.status === 'enabled' && connectionStatus(connection)[0] === '部分能力') {
+      const intakeActive = capabilityIsActive(connection, 'intake')
+      const queryActive = capabilityIsActive(connection, 'query')
+      const text = intakeActive && !queryActive ? '当前可收件，查询暂不可用。'
+        : !intakeActive && queryActive ? '当前收件暂不可用，查询能力仍可用。'
+          : '部分连接能力暂不可用，请核对 Gateway 授权状态。'
+      return { status: 'partial', text }
+    }
+    return null
+  }
+
   return <div className="channels-page">
     <header className="page-heading">
       <div><h1>渠道连接</h1><p>查看授权状态，并按会话验证收件和查询能力。</p></div>
-      <button type="button" className="button primary" onClick={() => onOpenDemo('simulator')}>打开会话试用</button>
+      <button type="button" className="button primary" data-action="channel-open-simulator"
+        onClick={() => onOpenDemo('simulator')}>打开会话试用</button>
     </header>
     <p className="banner channel-offline-note" data-tone="info">试用会话使用离线演示数据</p>
     {!manage && <p className="banner" data-tone="warning">当前身份可查看连接状态。连接管理需要工作区授权。</p>}
@@ -292,34 +457,53 @@ export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, 
             const current = connections[0]
             const otherConnections = connections.slice(1)
             const revokedCount = revokedConnections.filter(connection => connection.channel === profile.channel).length
+            const currentStatusNote = statusNote(current, revokedCount)
             return <article className="panel channel-card" key={profile.channel} data-channel={profile.channel}>
               <div className="channel-card-heading">
                 <div className="channel-card-title">
                   <span className="channel-card-icon" aria-hidden="true"><Icon name="chat" /></span>
                   <div><h2 tabIndex={-1} ref={element => { channelHeadings.current[profile.channel] = element }}>{profile.label}</h2>
                     <p className="muted">{profile.summary}</p></div>
-                  {list.loading && !current ? <span className="chip">读取中</span> : <ConnectionStatus connection={current} />}
+                  {list.loading && !current ? <span className="chip">读取中</span>
+                    : <ConnectionStatus connection={current || (revokedCount ? { status: 'revoked' } : null)} />}
                 </div>
               </div>
-              <div className="channel-sessions">
-                <header className="section-head channel-section-head"><h3>本机连接</h3></header>
-                {current ? <div className="channel-session-list">{renderConnection(current, true)}</div>
-                  : <p className="channel-status-note">{list.loading ? '正在读取连接…' : '当前没有已登记连接。登记后由本机 Gateway 核验授权。'}</p>}
-                {otherConnections.length > 0 && <details className="connection-extras">
-                  <summary>其他未撤回连接（{otherConnections.length}）</summary>
-                  <div className="channel-session-list">{otherConnections.map(connection => renderConnection(connection))}</div>
-                </details>}
-                {revokedCount > 0 && <button type="button" className="channel-history-link"
+              {!list.loading && !list.error && currentStatusNote
+                && <p className="channel-status-note" data-status={currentStatusNote.status}>{currentStatusNote.text}</p>}
+              <section className="channel-current-section" aria-label={`${profile.label}的当前连接`}>
+                <h3>本机连接</h3>
+                {current ? renderConnection(current, true)
+                  : <div className="channel-current-empty"><strong>当前没有已登记连接</strong>
+                    <span>{list.loading ? '正在读取连接…' : revokedCount > 0
+                      ? '最近的授权已撤回。历史记录保留在接入记录。' : '登记后由本机 Gateway 核验授权。'}</span></div>}
+                <button type="button" className="channel-history-link"
                   onClick={() => {
                     recordsTab.current?.focus({ preventScroll: true })
                     setSection('incidents')
-                  }}>查看授权历史（{revokedCount} 条）</button>}
+                  }}>查看授权历史（{revokedCount} 条）</button>
+                <details className="channel-active-connections">
+                  <summary>其他未撤回连接（{otherConnections.length} 条）</summary>
+                  {otherConnections.length > 0
+                    ? <div className="channel-session-list">{otherConnections.map(connection => renderConnection(connection))}</div>
+                    : <p>当前没有其他未撤回连接；已撤回授权保留在接入记录。</p>}
+                </details>
+              </section>
+              <div className="channel-sessions">
+                <header className="section-head channel-section-head">
+                  <div><h3>授权会话</h3></div>
+                  {manage && current?.channel === 'wecom' && <button type="button" className="button secondary compact groups-link"
+                    data-group-connection-id={current.id}
+                    onClick={() => onSelectGroupConnection(current.id)}>查看已登记群聊</button>}
+                </header>
+                <ConnectionSessions workspaceId={workspace.id} connection={current} canManage={manage}
+                  describeError={describeError} connectionsLoading={list.loading} />
               </div>
-              <div className="inline live-channel-actions">
+              <div className="channel-actions">
                 {manage && !current && <button type="button" className="button primary" disabled={list.loading || Boolean(list.error) || busy}
                   onClick={event => openPending({ profile }, event)}>登记连接</button>}
                 {manage && current?.status === 'disabled' && enableButton(current, 'button primary')}
-                <button type="button" className="button secondary" onClick={() => onOpenDemo('simulator', profile.trial)}>试用会话</button>
+                <button type="button" className="button secondary" data-action="channel-try-connection"
+                  onClick={() => onOpenDemo('simulator', profile.trial)}>试用会话</button>
               </div>
             </article>
           })}
@@ -382,8 +566,18 @@ export function ChannelsPage({ workspace, csrfToken, describeError, onOpenDemo, 
           <p>{pending.profile
             ? `为「${pending.profile.label}」生成待绑定连接。后续由 Gateway 核验授权。`
             : pending.action === 'enable'
-              ? `启用「${pending.connection.label}」前，工作台会核对 Gateway 在线状态、收件会话和发送者映射。服务端校验通过后才会启用连接。`
+              ? `启用「${pending.connection.label}」需要服务端确认以下三项条件。`
               : `撤回「${pending.connection.label}」的鉴权后，该连接停止收件与会话查询；撤回完成后，记录会保留在接入记录。`}</p>
+          {pending.action === 'enable' && <div className="channel-enable-check-list" aria-label="启用前置条件">
+            {[
+              'Gateway 已报告在线及收件能力',
+              '至少一个会话已授权收件',
+              '至少一个发送者已映射到活跃成员',
+            ].map(condition => <div className="channel-enable-check-row" data-ready="false" key={condition}>
+              <span>{condition}</span><span className="chip" data-tone="amber">提交时核验</span>
+            </div>)}
+          </div>}
+          {pending.action === 'enable' && <p className="small muted">点击确认后由本机 API 检查条件；任一条件未满足时连接保持停用。</p>}
         </div>
         <footer className="dialog-footer">
           <button type="button" className="button quiet connection-dialog-cancel" disabled={busy} onClick={() => setPending(null)}>取消</button>

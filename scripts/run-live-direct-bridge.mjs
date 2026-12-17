@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { loadBridgeKeys } from '../server/bridge/auth.mjs'
 import { createBridgeClient } from '../server/bridge/client.mjs'
 import { createLiveDirectBridge } from '../server/bridge/live-direct.mjs'
+import { readWeComGroups } from '../server/bridge/wecom-groups.mjs'
 import { startWeComTransport } from '../server/bridge/wecom-transport.mjs'
 import { startWeChatTransport } from '../server/bridge/wechat-transport.mjs'
 import { isProviderId } from '../server/core/validation.mjs'
@@ -91,6 +92,13 @@ async function main() {
   const company = config.channels?.wecom
   if (company?.botId !== wecom.accountId || company.accounts || (company.connectionMode && company.connectionMode !== 'websocket')
       || typeof company.secret !== 'string' || !company.secret) throw new Error('当前企微账号与已核验机器人不一致。')
+  let groupConfig = { groups: [] }
+  try {
+    groupConfig = readWeComGroups(dataDir, company.botId, wecom.senderId)
+  } catch {
+    log({ channel: 'wecom', action: 'group_config_invalid', path: 'config/wecom-groups.json' })
+  }
+  const { botDisplayName, groups } = groupConfig
 
   const personalDir = join(clawDir, 'openclaw-weixin')
   const accounts = readJson(join(personalDir, 'accounts.json'))
@@ -146,11 +154,12 @@ async function main() {
     }
 
     const companyBridge = bridgeFor(wecom, { providerAccountId: company.botId, senderId: wecom.senderId,
-      pluginVersion: companyPlugin.version, verifiedAt: wecom.verifiedAt, acceptUndatedLiveWeCom: true })
+      pluginVersion: companyPlugin.version, verifiedAt: wecom.verifiedAt, acceptUndatedLiveWeCom: true, groups })
     const personalBridge = bridgeFor(wechat, { providerAccountId: accountId, senderId: account.userId,
       pluginVersion: personalPlugin.version, verifiedAt: personalPeerVerifiedAt })
     const companyTransport = startWeComTransport({ WSClient, botId: company.botId, secret: company.secret,
-      allowedSenderId: wecom.senderId, ...companyBridge, onError: () => log({ channel: 'wecom', action: 'transport_error' }) })
+      allowedSenderId: wecom.senderId, botDisplayName, groups, ...companyBridge,
+      onError: () => log({ channel: 'wecom', action: 'transport_error' }) })
     transports.push(companyTransport)
 
     const personalTransport = startWeChatTransport({ accountId, baseUrl: account.baseUrl, token: account.token,
