@@ -538,7 +538,26 @@
           ]),
         ],
         records: [],
-        incidents: [],
+        incidents: [
+          {
+            at: DEMO_NOW,
+            type: '授权撤回',
+            message: '企业微信智能机器人 · 授权已撤回；历史记录保留在接入记录。',
+            externalId: '',
+            channel: 'wecom',
+            kind: 'connection',
+            event: 'revoked',
+          },
+          {
+            at: DEMO_NOW,
+            type: '授权撤回',
+            message: '个人微信 ClawBot · 授权已撤回；历史记录保留在接入记录。',
+            externalId: '',
+            channel: 'wechat',
+            kind: 'connection',
+            event: 'revoked',
+          },
+        ],
       },
       {
         id: 'personal',
@@ -1650,8 +1669,19 @@
       'demo-partial': 'partial',
     }[action]
     target.status = nextStatus
+    if (action === 'revoke') {
+      currentWorkspace.incidents.unshift({
+        at: DEMO_NOW,
+        type: '授权撤回',
+        message: `${target.name} · 授权已撤回；记录保留在接入记录中。`,
+        externalId: '',
+        channel: id,
+        kind: 'connection',
+        event: 'revoked',
+      })
+    }
     return { status: 'saved', message: `${target.name}已${{
-      connected: '启用', disabled: '停用', revoked: '撤销授权', expired: '标记授权过期', partial: '设为部分可用',
+      connected: '启用', disabled: '停用', revoked: '撤回鉴权', expired: '标记授权过期', partial: '设为部分可用',
     }[nextStatus]}。` }
   }
 

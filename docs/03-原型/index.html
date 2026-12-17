@@ -48,7 +48,10 @@
   </div>
 
   <dialog class="dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span class="toast-message" id="toast-message"></span>
+    <button class="toast-close" type="button" data-action="close-toast" aria-label="关闭提示">×</button>
+  </div>
   <noscript><p class="noscript">请启用 JavaScript 体验消息工作台原型。</p></noscript>
 </body>
 </html>

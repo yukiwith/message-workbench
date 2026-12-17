@@ -220,7 +220,7 @@ function sourceDetails(detail, workspaceName, timeZone) {
     ['来源', sourceName(channel)],
     ['工作区', workspaceName || '未提供'],
     [channel === 'web' ? '提交人' : '发送者', source.senderDisplayName || '未提供'],
-    [channel === 'web' ? '网页入口' : '授权会话', source.sessionName || (channel === 'web' ? '网页粘贴' : '未提供')],
+    [channel === 'web' ? '网页入口' : '授权会话', source.conversationLabel || source.sessionName || (channel === 'web' ? '网页粘贴' : '未提供')],
     [channel === 'web' ? '提交标识' : '平台消息标识', channel === 'web' ? source.submissionId : source.platformMessageId],
     ['入箱时间', displayTime(source.receivedAt || detail.receivedAt, timeZone)],
     ['原消息时间', displayTime(source.occurredAt || detail.occurredAt, timeZone)],
@@ -518,7 +518,7 @@ export function MessageInspector({
         </div>
         <h2 className="inspector-title">{displayTitle}</h2>
         <p className="small muted">
-          {sourceName(channel)} · {detail.sourceInfo?.sessionName || workspaceName || '工作区'} ·{' '}
+          {sourceName(channel)} · {detail.sourceInfo?.conversationLabel || detail.sourceInfo?.sessionName || workspaceName || '工作区'} ·{' '}
           <time dateTime={time || undefined}>{displayTime(time, timeZone)}</time>
         </p>
         {renderActions()}

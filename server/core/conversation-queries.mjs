@@ -46,9 +46,8 @@ export function createConversationQueryService(db, { conversations, now = Date.n
   return {
     // Called after transport authentication and metadata-based mention removal.
     // When consumed by the bridge, run in the same transaction as the delivery permit.
-    resolve(event) {
-      const command = conversationQueryCommand(event?.text)
-      if (!command) return null
+    resolve(event, command = conversationQueryCommand(event?.text)) {
+      if (command !== 'today' && command !== 'upcoming') return null
 
       const resolve = () => {
         const access = conversations.queryAccess(event)

@@ -7,6 +7,7 @@ import test from 'node:test'
 import { ApiError } from '../server/access/problem.mjs'
 import { createAccessStore } from '../server/access/store.mjs'
 import { createConnectionService } from '../server/access/connections.mjs'
+import { createConversationService } from '../server/access/conversations.mjs'
 import { createWorkspaceService } from '../server/access/workspaces.mjs'
 import { initializeInstance } from '../server/storage/initialize.mjs'
 import { migrateDatabase } from '../server/storage/migrate.mjs'
@@ -21,7 +22,7 @@ const verifiedCapabilities = {
   proactive: 'unavailable',
 }
 
-async function openConnectionStore(t) {
+async function openConnectionStore(t, { bridgeConfigured = false } = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-connections-'))
   const databasePath = path.join(directory, 'workbench.sqlite')
   let db = openSQLite(databasePath)
@@ -33,9 +34,12 @@ async function openConnectionStore(t) {
   })
   const store = createAccessStore(db)
   const workspaces = createWorkspaceService(db, store)
+  const dependencies = { ...store, requireMember: workspaces.requireMember }
+  const conversations = createConversationService(db, dependencies)
   const connections = createConnectionService(db, {
-    ...store,
-    requireMember: workspaces.requireMember,
+    ...dependencies,
+    recordVerifiedReferences: conversations.recordVerifiedReferences,
+    isBridgeConfigured: () => bridgeConfigured,
   })
 
   t.after(async () => {
@@ -47,6 +51,7 @@ async function openConnectionStore(t) {
     db,
     owner,
     workspaces,
+    conversations,
     connections,
     async createSecondWorkspace() {
       const { view } = workspaces.create(owner.userId, randomUUID(), {
@@ -133,8 +138,8 @@ test('连接绑定保持不可变，跨工作区账号冲突且重复验证不�
   assert.equal(store.connections.list(store.owner.userId, workspaceB.id, {}).items[0].status, 'binding_pending')
 })
 
-test('连接权限与工作区隐藏规则生效，停用后旧授权版本绑定被拒绝', async t => {
-  const store = await openConnectionStore(t)
+test('连接权限与工作区隐藏规则生效，停用后旧授权版本绑定被拒绝且新绑定仍须显式启用', async t => {
+  const store = await openConnectionStore(t, { bridgeConfigured: true })
   const workspaceA = store.owner.workspaceId
   const workspaceB = await store.createSecondWorkspace()
   const memberA = store.createMember(workspaceA, 'connections-member-a')
@@ -170,15 +175,60 @@ test('连接权限与工作区隐藏规则生效，停用后旧授权版本绑�
   assert.equal(disabled.view.status, 'disabled')
   assert.equal(disabled.view.authorizationVersion, connectionA.authorizationVersion + 1)
 
-  assertApiError(() => store.connections.recordVerifiedBinding(connectionA.id, {
-    authorizationVersion: connectionA.authorizationVersion,
+  const report = {
     providerAccountId: 'late-account',
+    gatewayVersion: 'gateway-test-1',
+    pluginVersion: 'plugin-test-1',
+    observedState: 'online',
     capabilities: verifiedCapabilities,
+    conversations: [{
+      providerConversationId: 'direct-room-01',
+      type: 'direct',
+      displayName: '验收私聊',
+      verifiedAt: new Date().toISOString(),
+    }],
+    senders: [{
+      providerSenderId: 'sender-01',
+      displayName: '验收发送者',
+      verifiedAt: new Date().toISOString(),
+    }],
+  }
+  assertApiError(() => store.connections.reportGatewayState(connectionA.id, {
+    ...report,
+    authorizationVersion: connectionA.authorizationVersion,
   }), 409, 'AUTHORIZATION_CHANGED')
-  assertApiError(() => store.connections.change(store.owner.userId, workspaceA, connectionA.id, {
-    expectedVersion: disabled.view.version,
+
+  const firstBinding = store.connections.reportGatewayState(connectionA.id, {
+    ...report,
+    authorizationVersion: disabled.view.authorizationVersion,
+  })
+  assert.equal(firstBinding.status, 'disabled')
+  assert.equal(firstBinding.authorizationVersion, disabled.view.authorizationVersion)
+
+  const conversation = store.conversations.listConversations(
+    store.owner.userId, workspaceA, connectionA.id, {},
+  ).items[0]
+  store.conversations.putConversation(store.owner.userId, workspaceA, connectionA.id, conversation.id, {
+    expectedVersion: conversation.version,
+    allowIntake: true,
+    allowQuery: false,
+    allowReply: false,
+  })
+  const sender = store.conversations.listSenders(store.owner.userId, workspaceA, connectionA.id, {}).items[0]
+  store.conversations.putSender(store.owner.userId, workspaceA, connectionA.id, sender.senderRef, {
+    expectedVersion: sender.version,
+    memberUserId: store.owner.userId,
+  })
+
+  const readyToEnable = store.connections.list(store.owner.userId, workspaceA, {}).items
+    .find(connection => connection.id === connectionA.id)
+  assert.equal(readyToEnable.status, 'disabled')
+  const enabled = store.connections.change(store.owner.userId, workspaceA, connectionA.id, {
+    expectedVersion: readyToEnable.version,
     action: 'enable',
-  }), 409, 'CAPABILITY_UNAVAILABLE')
+  })
+  assert.equal(enabled.statusCode, 200)
+  assert.equal(enabled.view.status, 'enabled')
 })
 
 test('未绑定撤销本地结束，已绑定撤销等待网关且旧回调不能恢复连接', async t => {

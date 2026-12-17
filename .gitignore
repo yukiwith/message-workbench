@@ -4,6 +4,7 @@ node_modules/
 .env.*
 !.env.example
 /data/
+/config/bridge.json
 /secrets/
 *.db
 *.db-wal

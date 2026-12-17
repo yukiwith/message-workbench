@@ -356,7 +356,10 @@ dialog::backdrop { background: #19223273; }
 .dialog-body > p { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .dialog-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--soft); }
 .dialog-close { background: var(--soft); }
-.toast { position: fixed; z-index: 6; right: max(14px, 2vw); bottom: 17px; max-width: calc(100% - 28px); padding: 10px 13px; border-radius: 12px; color: white; background: #23436b; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.toast { position: fixed; z-index: 6; right: max(14px, 2vw); bottom: 17px; display: flex; align-items: center; gap: 12px; max-width: min(520px, calc(100% - 28px)); padding: 10px 11px 10px 13px; border-radius: 12px; color: white; background: #23436b; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 10px 28px #1829462b; }
+.toast-message { flex: 1; min-width: 0; }
+.toast-close { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; padding: 0; border: 1px solid #ffffff55; border-radius: 6px; color: white; background: transparent; font-size: 19px; line-height: 1; }
+.toast-close:hover { background: #ffffff20; }
 .toast[data-tone="success"] { background: #185b3c; }
 .toast[data-tone="danger"] { background: #86272b; }
 .toast[data-tone="warning"] { background: #744f13; }

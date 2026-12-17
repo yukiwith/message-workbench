@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import test from 'node:test'
 import { launchHeadlessChromePage } from '../scripts/headless-chrome.mjs'
+import { schemaMigrations } from '../server/storage/migrate.mjs'
 
 const projectDirectory = path.resolve(import.meta.dirname, '..')
 const execFileAsync = promisify(execFile)
@@ -424,7 +425,7 @@ async function startServer(dataDirectory, port, children) {
   const child = spawnNpm('npm start', dataDirectory, port)
   children.add(child)
   child.stdin.end()
-  await waitForOutput(child, /工作台就绪 · SQLite 结构 v4/u)
+  await waitForOutput(child, new RegExp(`工作台就绪 · SQLite 结构 v${schemaMigrations.at(-1).version} ·`, 'u'))
   await waitForReady(`http://127.0.0.1:${port}`)
   return child
 }

@@ -15,6 +15,7 @@
     main: document.getElementById("page-content"),
     dialog: document.getElementById("dialog"),
     toast: document.getElementById("toast"),
+    toastMessage: document.getElementById("toast-message"),
   };
 
   const pages = {
@@ -149,8 +150,10 @@
     const feedback = ui.dialog.open ? document.getElementById("dialog-feedback") : ui.toast;
     feedback.dataset.tone = tone;
     feedback.hidden = false;
-    feedback.textContent = message;
-    if (feedback === ui.toast) view.toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 3500);
+    if (feedback === ui.toast) {
+      ui.toastMessage.textContent = message;
+      view.toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 4200);
+    } else feedback.textContent = message;
   }
 
   function tellResult(result) {
@@ -1066,6 +1069,11 @@
       }
       case "retry-paste": receivePaste(); break;
       case "close": closeDialog(); break;
+      case "close-toast":
+        clearTimeout(view.toastTimer);
+        view.toastTimer = 0;
+        ui.toast.hidden = true;
+        break;
       case "edit": {
         const record = model.getRecord(state, data.id);
         if (record) startEdit(record);

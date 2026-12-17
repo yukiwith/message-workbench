@@ -46,6 +46,10 @@ export function createAccessStore(db, now = Date.now) {
   }
 
   return {
+    bridgeDigest(purpose, values) {
+      return sign(JSON.stringify(['bridge/v1', purpose, ...values]))
+    },
+
     paginate({ limit: inputLimit, cursor }, scope) {
       const limit = inputLimit == null ? 20 : Number(inputLimit)
       const after = cursor === undefined ? null : cursorPosition(cursor, scope)

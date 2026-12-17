@@ -25,6 +25,11 @@ export const schemaMigrations = Object.freeze([
     name: 'item-workflows',
     sql: readFileSync(new URL('./migrations/004-item-workflows.sql', import.meta.url), 'utf8'),
   }),
+  Object.freeze({
+    version: 5,
+    name: 'channel-bridge',
+    sql: readFileSync(new URL('./migrations/005-channel-bridge.sql', import.meta.url), 'utf8'),
+  }),
 ])
 
 export class MaintenanceError extends Error {}

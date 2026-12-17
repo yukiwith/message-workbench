@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { inWriteTransaction } from '../storage/sqlite.mjs'
+import { activeCapability } from './connections.mjs'
 import { ApiError, checkVersion, notFound } from './problem.mjs'
-import { formatTimestamp, readTimestamp } from '../core/validation.mjs'
+import { formatTimestamp, isProviderId, readTimestamp } from '../core/validation.mjs'
 
 const connectionPath = `
   SELECT id, workspace_id, channel, status, provider_account_id,
@@ -21,7 +22,6 @@ const senderColumns = `
   FROM sender_mappings
 `
 
-const capabilityStates = new Set(['available', 'conditional'])
 const conversationTypes = new Set(['direct', 'group'])
 const recordFields = {
   conversation: new Set(['providerConversationId', 'type', 'displayName', 'verifiedAt']),
@@ -37,7 +37,7 @@ function requirePositiveVersion(value, field) {
 }
 
 function normalizeProviderId(value, field) {
-  if (typeof value !== 'string' || !value.trim() || !value.isWellFormed() || value.includes('\0') || [...value].length > 256) {
+  if (!isProviderId(value)) {
     invalidInput(`${field} 须包含 1 至 256 个字符。`)
   }
   return value
@@ -113,10 +113,6 @@ function requireBoundConnection(db, workspaceId, connectionId) {
     .get(connectionId, workspaceId)
   if (!row) throw notFound()
   return row
-}
-
-function activeCapability(capabilities, name) {
-  return capabilityStates.has(capabilities?.[name])
 }
 
 function activeBinding(status, providerAccountId) {

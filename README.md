@@ -74,9 +74,49 @@ Invoke-RestMethod "$wbBase/api/v1/session" -Method Delete -WebSession $wbSession
   -Headers @{ Origin = $wbBase; 'X-Workbench-CSRF' = $wbIdentity.csrfToken }
 ```
 
-连接由具备 `connections:manage` 权限的成员在当前工作区创建，新连接进入待绑定状态。Gateway 的身份核验和实际启用分别由 BRIDGE-01 与渠道验证任务交付。[接口契约](docs/04-接口文档.md#2-登录工作区与成员)
+连接由具备 `connections:manage` 权限的成员在当前工作区创建，新连接进入待绑定状态。管理员通过本机 API 配置会话权限和发送者映射，确认 Gateway 已报告在线后，可在「渠道连接」点击「启用连接」。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问)
 
-会话查询按已核验的连接、会话和发送者映射读取当前成员有权查看的事项。企微群还需主动 @ 和本群的有效审批，群回复只包含获批摘要。签名入站、回复许可和实际渠道联调见排期中的 BRIDGE-01 及渠道专项任务。[任务清单与排期](docs/04-任务清单与排期.md)
+## 本机 Gateway 桥接
+
+Gateway 调用工作台回环端口上的 `/bridge/v1`。在工作台**数据目录**下建立 `config/bridge.json`，默认位于 `%LOCALAPPDATA%\MessageWorkbench\config\bridge.json`。按已登记的连接 ID 设置密钥范围。下面的 ID 是示例值，实际配置使用创建连接接口返回的 `id`。
+
+```json
+{
+  "keys": [
+    {
+      "keyId": "wecom-local",
+      "secretRef": "WB_BRIDGE_WECOM_SECRET",
+      "connectionIds": ["00000000-0000-4000-8000-000000000001"]
+    }
+  ]
+}
+```
+
+每个 `keyId` 使用独立的 32 字节随机密钥，由本机受控环境分别向工作台和对应适配进程传入同一份 Base64URL 值。配置文件只填写环境变量名。启动时读取配置，修改后重启工作台。文件缺失、密钥列表为空或配置校验失败时，桥接关闭，网页仍可启动。配置校验失败时，终端会提示检查配置文件和环境变量。 [签名与重放契约](docs/04-接口文档.md#签名重放和连接范围)
+
+### 从「待绑定」验收连接状态
+
+以下步骤用隔离数据目录和合成会话。`{W}` 表示 `/api/v1/workspaces/{workspaceId}`。管理员写请求沿用上面的登录会话，携带同源 `Origin` 和登录返回的 `X-Workbench-CSRF`。Gateway 请求使用桥接密钥签名。
+
+1. 在「渠道连接」选择「登记连接」并确认。页面显示「待绑定」。已有待绑定记录时，可直接从 `GET {W}/connections` 取得对应的连接 `id` 和授权版本。
+2. 将连接 ID 加入本机桥接配置并重启工作台。签名客户端使用当前 `authorizationVersion` 向 `PUT /bridge/v1/connections/{id}/state` 上报 `observedState=online`、已核验的会话和发送者，以及当前能力。接口返回 `200 disabled`，刷新页面后显示「已停用」。
+3. 管理员读取该连接的会话和发送者。通过 `PUT {W}/connections/{id}/conversations/{conversationId}` 允许收件、查询和回复，再通过 `PUT {W}/connections/{id}/senders/{senderRef}` 将测试发送者映射到当前工作区的活跃成员。两次调用分别使用会话和发送者映射自身的 `version` 作为 `expectedVersion`。
+4. 重新打开「渠道连接」，在已停用的连接卡片点击「启用连接」。同渠道有多条连接时，也可在其他已停用连接行的「管理」菜单启用。页面用当前连接版本调用 `PATCH {W}/connections/{id}`，请求体包含 `action: "enable"` 与 `expectedVersion`。成功返回 `200 enabled` 后，页面自动更新状态。收件和查询能力均为 `available` 时显示「可用」「可收件」「可查询」。授权条件未满足时，页面显示服务端返回的原因。
+5. 对这条已绑定连接点击「管理 → 撤销授权 → 确认撤销」。页面进入「撤销中」，管理接口返回 `202 revoking`。Gateway 停止发送、解绑并清理凭据后，使用当前 `authorizationVersion` 签名上报 `revocation_confirmed`。接口返回 `200 revoked`，刷新页面后同一连接行显示「已撤销」。
+
+如果还要验证收件和回复，使用启用后的当前授权版本签名提交事件。工作台返回持久化回执后，Gateway 在实际发送前即时消费许可，并按原尝试 ID 回传结果。真实账号的字段与原会话回复按各路 M1 验证。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问) · [桥接接口](docs/04-接口文档.md#6-本机-gateway-桥接) · [接入范围评估](docs/04-任务清单与排期.md#3-验收节点与放行)
+
+可在隔离目录运行签名桥接回归，测试使用临时密钥和合成消息。
+
+```powershell
+node --test test/bridge.test.mjs
+```
+
+### Windows 真实私聊联调
+
+`scripts/start-local-live.ps1` 可加载当前 Windows 用户保护的两路桥接凭据。先用 `-Mode Workbench` 启动工作台。OpenClaw 保持在线，使用 `channels.stop` 暂停两个测试账号的原收发进程，再用 `-Mode Gateway -AllowUndatedWeComLive` 启动实时桥接。桥接受限于已核验的两路本人私聊。通过管理员接口授权对应的收件、查询、回复及发送者映射后，在「渠道连接」启用两路连接。用各自客户端发送一条合成文本和「今天待办」，核对工作台原文、查询登记、平台回执与客户端回复。 [OpenClaw 单账号运行控制](https://docs.openclaw.ai/cli/channels#per-account-recovery-non-destructive) · [签名入站约束](docs/04-接口文档.md#状态上报与入站)
+
+需要把两个账号交回 OpenClaw 原有的处理流程时，先停止实时桥接，再对同一账号执行 `channels.start`。实时桥接允许已经明确获准的企微单聊留空原发时间。个人微信原发时间取自平台回调。
 
 ## 数据库和本机回归
 
@@ -93,7 +133,7 @@ npm run demo
 
 ```powershell
 $env:MESSAGE_WORKBENCH_CHROME_E2E = '1'
-node --test test/messages.test.mjs
+node --test test/bridge.test.mjs test/messages.test.mjs
 Remove-Item Env:MESSAGE_WORKBENCH_CHROME_E2E
 ```
 
@@ -102,7 +142,8 @@ Remove-Item Env:MESSAGE_WORKBENCH_CHROME_E2E
 - [`server/start.mjs`](server/start.mjs) 启动回环服务并初始化本机数据目录。
 - [`server/storage/`](server/storage/) 管理 SQLite 迁移、首启数据和任务租约。
 - [`server/access/`](server/access/) 管理会话、工作区角色权限和渠道连接绑定。
-- [`server/core/messages.mjs`](server/core/messages.mjs) 保存网页原文及对应回执，并按成员和可见范围读取。
+- [`server/core/messages.mjs`](server/core/messages.mjs) 保存网页和渠道原文，并按成员和可见范围读取。
+- [`server/bridge/`](server/bridge/) 验证 Gateway 签名，登记渠道收件、投递许可和平台回执。
 - [`server/core/items.mjs`](server/core/items.mjs) 处理候选确认、字段修订、待办状态和个人阅读状态。
 - [`server/core/conversation-queries.mjs`](server/core/conversation-queries.mjs) 按当前会话授权查询今天待办和后续日程。
 - [`server/core/workbench.mjs`](server/core/workbench.mjs) 复用渠道注册、原文来源键和证据校验。

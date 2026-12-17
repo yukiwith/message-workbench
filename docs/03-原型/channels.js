@@ -173,26 +173,32 @@
 
     const id = escaped(ctx, channel.id)
     const status = channel.status
-    const primary = 'primary'
-    const actions = []
-
     if (['unbound', 'revoked', 'expired'].includes(status)) {
-      actions.push(
-        `<button class="button ${primary}" type="button" data-action="channel-bind" data-channel="${id}">${status === 'expired' || status === 'revoked' ? '重新授权 · 模拟' : '绑定渠道 · 模拟'}</button>`,
-      )
+      return `<button class="button primary" type="button" data-action="channel-bind" data-channel="${id}">${status === 'expired' || status === 'revoked' ? '重新授权 · 模拟' : '绑定渠道 · 模拟'}</button>`
     }
     if (status === 'partial') {
-      actions.push(`<button class="button ${primary}" type="button" data-action="channel-enable" data-channel="${id}">恢复查询 · 模拟</button>`)
+      return `<button class="button primary" type="button" data-action="channel-enable" data-channel="${id}">恢复查询 · 模拟</button>`
     }
     if (status === 'disabled') {
-      actions.push(`<button class="button ${primary}" type="button" data-action="channel-enable" data-channel="${id}">启用 · 模拟</button>`)
+      return `<button class="button primary" type="button" data-action="channel-enable" data-channel="${id}">启用连接</button>`
     }
+    return ''
+  }
+
+  function channelManagement(ctx, channel, canManage) {
+    if (!canManage || ['unbound', 'revoked'].includes(channel.status)) return ''
+
+    const id = escaped(ctx, channel.id)
+    const status = channel.status
     const managementActions = []
+    if (['disabled', 'partial'].includes(status)) {
+      managementActions.push(`<button class="button secondary compact" type="button" data-action="channel-enable" data-channel="${id}">${status === 'partial' ? '恢复查询' : '启用连接'}</button>`)
+    }
     if (['connected', 'partial'].includes(status)) {
-      managementActions.push(`<button class="button secondary" type="button" data-action="channel-disable" data-channel="${id}">停用 · 模拟</button>`)
+      managementActions.push(`<button class="button secondary compact" type="button" data-action="channel-disable" data-channel="${id}">停用连接</button>`)
     }
     if (!['unbound', 'revoked'].includes(status)) {
-      managementActions.push(`<button class="button danger" type="button" data-action="channel-revoke" data-channel="${id}">撤销授权 · 模拟</button>`)
+      managementActions.push(`<button class="button danger compact" type="button" data-action="channel-revoke" data-channel="${id}">撤回鉴权</button>`)
     }
 
     const testActions = []
@@ -205,22 +211,46 @@
     const tests = testActions.length
       ? `<div class="channel-demo-controls"><span class="muted small">离线状态测试</span>${testActions.join('')}</div>`
       : ''
-    const primaryMarkup = actions.length ? `<div class="channel-primary-actions">${actions.join('')}</div>` : ''
     const moreMarkup = managementActions.length || tests
-      ? `<details class="channel-more-actions" data-ui-disclosure="channel-actions-${id}" data-ui-view="channels"${isDisclosureOpen(ctx, 'channels', `channel-actions-${channel.id}`) ? ' open' : ''}>
-          <summary>更多管理与状态测试</summary>
-          <div class="channel-more-actions-body">
+      ? `<details class="channel-current-menu" data-ui-disclosure="channel-actions-${id}" data-ui-view="channels"${isDisclosureOpen(ctx, 'channels', `channel-actions-${channel.id}`) ? ' open' : ''}>
+          <summary class="button quiet compact">管理</summary>
+          <div class="channel-current-menu-body panel">
             ${managementActions.length ? `<div class="channel-management-actions">${managementActions.join('')}</div>` : ''}
             ${tests}
           </div>
         </details>`
       : ''
 
-    return `${primaryMarkup}${moreMarkup}`
+    return moreMarkup
+  }
+
+  function connectionHistory(workspace, channelId) {
+    return (Array.isArray(workspace.incidents) ? workspace.incidents : [])
+      .filter(incident => incident?.channel === channelId && incident?.kind === 'connection'
+        && incident?.event === 'revoked')
   }
 
   function connectionCard(ctx, channel, canManage) {
     const status = statusCopy[channel.status] || { label: '状态未知', tone: 'gray' }
+    const workspace = workspaceFor(ctx)
+    const currentConnection = !['unbound', 'revoked'].includes(channel.status)
+    const canReceive = channel.sessions.some(session => sessionCapability(session, channel.status, 'intake'))
+    const canQuery = channel.sessions.some(session => sessionCapability(session, channel.status, 'query'))
+    const history = connectionHistory(workspace, channel.id)
+    const currentMarkup = currentConnection
+      ? `<div class="channel-current-row">
+          <div class="channel-current-copy">
+            <strong>${escaped(ctx, channel.name)}</strong>
+            <span class="muted small">当前连接</span>
+            <div class="channel-session-flags">
+              ${chip(status.label, status.tone)}
+              ${chip(canReceive ? '可收件' : '未开放收件', canReceive ? 'green' : 'gray')}
+              ${chip(canQuery ? '可查询' : '未开放查询', canQuery ? 'green' : 'gray')}
+            </div>
+          </div>
+          ${channelManagement(ctx, channel, canManage)}
+        </div>`
+      : `<div class="channel-current-empty"><strong>当前没有已登记连接</strong><span>${channel.status === 'revoked' ? '最近的授权已撤回。历史记录保留在接入记录。' : '登记后由本机 Gateway 核验授权。'}</span></div>`
     const sessions = channel.sessions.length
       ? channel.sessions.map(session => sessionRow(ctx, channel, session)).join('')
       : `<p class="channel-no-sessions muted small">当前没有已授权会话。绑定后会在此显示会话范围和能力。</p>`
@@ -232,6 +262,7 @@
       partial: '当前可收件，查询暂不可用。',
     }[channel.status]
     const showPresets = ['unbound', 'revoked'].includes(channel.status) && channel.sessions.length > 0
+    const trialSessionId = channel.sessions[0]?.id || sessionDefaults.find(session => session.channel === channel.id)?.id || ''
 
     return `
       <article class="panel channel-card" data-channel="${escaped(ctx, channel.id)}">
@@ -248,6 +279,13 @@
 
         ${statusNote ? `<p class="channel-status-note" data-status="${escaped(ctx, channel.status)}">${escaped(ctx, statusNote)}</p>` : ''}
 
+        <section class="channel-current-section" aria-label="${escaped(ctx, channel.name)}的当前连接">
+          <h3>本机连接</h3>
+          ${currentMarkup}
+          <button class="channel-history-link" type="button" data-action="channel-show-history" data-channel="${escaped(ctx, channel.id)}">查看授权历史（${history.length} 条）</button>
+          <details class="channel-active-connections"><summary>其他活动连接（0 条）</summary><p>当前没有其他活动授权；已撤回授权保留在接入记录。</p></details>
+        </section>
+
         <div class="channel-sessions">
           <div class="section-head channel-section-head">
             <div>
@@ -258,7 +296,10 @@
           <div class="channel-session-list">${sessions}</div>
         </div>
 
-        <div class="channel-actions">${channelActions(ctx, channel, canManage)}</div>
+        <div class="channel-actions">
+          ${channelActions(ctx, channel, canManage)}
+          <button class="button secondary" type="button" data-action="channel-try-connection" data-channel="${escaped(ctx, channel.id)}" data-session="${escaped(ctx, trialSessionId)}">试用会话</button>
+        </div>
       </article>
     `
   }
@@ -290,32 +331,40 @@
 
   function incidentList(ctx, view, workspace) {
     const incidents = Array.isArray(workspace.incidents) ? workspace.incidents : []
+    const selectedChannel = ['wecom', 'wechat'].includes(view.incidentChannel) ? view.incidentChannel : ''
+    const history = selectedChannel
+      ? incidents.filter(incident => incident?.channel === selectedChannel && incident?.kind === 'connection'
+        && incident?.event === 'revoked')
+      : incidents
     const limit = Number.isInteger(view.incidentLimit) ? view.incidentLimit : 4
-    const visible = incidents.slice(0, limit)
+    const visible = history.slice(0, limit)
     const rows = visible.map(incident => `
       <article class="channel-incident-row">
         <div class="channel-incident-main">
           <strong>${escaped(ctx, incident.type || '接入记录')}</strong>
           <p>${escaped(ctx, incident.message || '没有更多说明。')}</p>
+          ${incident.kind === 'connection' && incident.event === 'revoked' ? chip('已留存', 'blue') : ''}
           ${incident.externalId ? `<span class="muted small">消息标识 ${escaped(ctx, incident.externalId)}</span>` : ''}
         </div>
         <time class="muted small">${escaped(ctx, incident.at ? ctx.formatDate(incident.at) : '时间未知')}</time>
       </article>
     `).join('')
+    const title = selectedChannel ? `${channelProfiles[selectedChannel].name}授权历史` : '接入记录'
 
     return `
       <section class="panel channel-incidents">
         <div class="section-head">
           <div>
-            <h2>接入记录</h2>
-            <p class="muted small">仅显示当前工作区的近期异常。</p>
+            <h2>${escaped(ctx, title)}</h2>
+            <p class="muted small">${selectedChannel ? '按渠道保留撤回鉴权记录，可继续回查。' : '撤回鉴权记录和工作区接入异常均保留在这里。'}</p>
           </div>
-          ${chip(String(incidents.length), incidents.length ? 'amber' : 'gray')}
+          ${chip(String(history.length), history.length ? 'blue' : 'gray')}
         </div>
+        ${selectedChannel ? '<button class="button quiet compact channel-history-back" type="button" data-action="channel-history-all">查看全部接入记录</button>' : ''}
         ${visible.length
           ? `<div class="channel-incident-list">${rows}</div>`
-          : `<div class="empty">当前工作区没有接入异常。</div>`}
-        ${incidents.length > visible.length
+          : `<div class="empty">${selectedChannel ? '当前渠道没有授权历史。' : '当前工作区没有接入记录。'}</div>`}
+        ${history.length > visible.length
           ? `<button class="button quiet" type="button" data-action="channel-more-incidents">查看更多记录</button>`
           : ''}
       </section>
@@ -369,13 +418,12 @@
       <div class="channels-page">
         <header class="page-heading">
           <div>
+            <span class="prototype-draft-label"><span aria-hidden="true">●</span>离线演示 · 合成连接状态</span>
             <h1>渠道连接</h1>
-            <p>查看授权状态，并按会话验证收件和查询能力。</p>
+            <p>查看授权状态，并按会话验证收件和查询能力。每个渠道只显示当前连接；历史授权见「接入记录」。</p>
           </div>
-          <button class="button primary" type="button" data-action="channel-open-simulator">打开会话查询</button>
+          <button class="button primary" type="button" data-action="channel-open-simulator">打开会话试用</button>
         </header>
-
-        <div class="banner channel-offline-note" data-tone="info">离线模拟 · 使用合成消息与本地回执。</div>
         ${canManage ? '' : `
           <div class="banner" data-tone="warning">
             当前成员可以查看连接状态。绑定、启停和撤销操作需要工作区管理员权限。
@@ -856,13 +904,73 @@
   }
   function setConnection(ctx, channelId, actionName) {
     if (!channelProfiles[channelId]) return false
-    const result = ctx.model.setConnection(ctx.state, channelId, actionName)
+    let result = ctx.model.setConnection(ctx.state, channelId, actionName)
+    if (result.status === 'saved' && actionName === 'enable') {
+      result = { ...result, message: '离线模拟启用成功，连接已显示「可用、可收件、可查询」。' }
+    } else if (result.status === 'saved' && actionName === 'revoke') {
+      result = { ...result, message: '离线模拟撤回完成，当前连接已移出，记录已保留在接入记录。' }
+    }
     if (result.status === 'saved' && ctx.view.simulator) {
       ctx.view.simulator.receipt = null
       ctx.view.simulator.queryResult = null
     }
     flashAndRender(ctx, result, '渠道状态已更新。', `.channel-card[data-channel="${channelId}"] .channel-card-title h2`)
     return true
+  }
+
+  function openEnableDialog(ctx, channelId) {
+    const channel = channelEntries(ctx).find(entry => entry.id === channelId)
+    if (!channel) return false
+    const checks = [false, false, false]
+    const checkNames = ['Gateway 在线', '收件会话已授权', '发送者映射已核验']
+    const checkRows = checkNames.map((name, index) => `
+      <div class="channel-enable-check-row" data-check-row="${index}" data-ready="${Boolean(checks[index])}">
+        <strong>${name}</strong><span class="muted small">${checks[index] ? '✓ 已核验' : '○ 未核验'}</span>
+      </div>
+    `).join('')
+    const ready = false
+
+    ctx.openDialog({
+      title: `启用${channel.name}`,
+      description: '启用前要核验 Gateway 在线、收件会话授权和发送者映射。',
+      body: `<div class="stack">
+        <p>本次演示只更新本地合成状态，不会调用真实网关或渠道。</p>
+        <div class="channel-enable-check-list" aria-label="启用前置条件">${checkRows}</div>
+        <button class="button quiet channel-enable-preview" type="button" data-action="channel-enable-simulate-ready" data-channel="${escaped(ctx, channelId)}" aria-pressed="${ready}">${ready ? '前置条件已模拟核验' : '模拟前置条件已核验'}</button>
+      </div>`,
+      footer: `<button class="button secondary" type="button" data-action="channel-enable-cancel">取消</button>
+        <button class="button primary" type="button" data-action="channel-enable-confirm" data-channel="${escaped(ctx, channelId)}">确认启用</button>`,
+    })
+    document.getElementById('dialog').dataset.channelEnableReady = 'false'
+    return true
+  }
+
+  function simulateEnableReadiness(ctx, channelId) {
+    if (!channelProfiles[channelId]) return false
+    const dialog = document.getElementById('dialog')
+    dialog.dataset.channelEnableReady = 'true'
+    dialog.querySelectorAll('[data-check-row]').forEach(row => {
+      row.dataset.ready = 'true'
+      row.querySelector('span').textContent = '✓ 已核验'
+    })
+    const preview = dialog.querySelector('[data-action="channel-enable-simulate-ready"]')
+    if (preview) {
+      preview.setAttribute('aria-pressed', 'true')
+      preview.textContent = '前置条件已模拟核验'
+      preview.focus()
+    }
+    return true
+  }
+
+  function confirmEnable(ctx, channelId) {
+    const ready = document.getElementById('dialog').dataset.channelEnableReady === 'true'
+    if (!ready) {
+      ctx.closeDialog()
+      ctx.flash('启用未完成：请先核验 Gateway 在线、收件会话和发送者映射。', 'danger')
+      return true
+    }
+    ctx.closeDialog()
+    return setConnection(ctx, channelId, 'enable')
   }
   function openBindDialog(ctx, channelId) {
     const channel = channelEntries(ctx).find(entry => entry.id === channelId)
@@ -896,13 +1004,13 @@
     if (!channel) return false
 
     ctx.openDialog({
-      title: '撤销渠道授权？',
-      description: '撤销后该连接停止接收新消息和会话查询。此操作只改变本地模拟状态。',
-      body: '<p class="muted">确认撤销 ' + escaped(ctx, channel.name) +
-        ' 的授权？此操作只改变本地模拟状态。</p>',
+      title: `撤回${channel.name}鉴权`,
+      description: '撤回后，该连接会从当前连接区移出。',
+      body: '<div class="stack"><p class="muted">撤回记录会保留在「接入记录」中，可继续回查。</p>' +
+        '<p>确认后，本页只更新离线合成状态，不调用 Gateway 或真实渠道。</p></div>',
       footer: '<button class="button secondary" type="button" data-action="channel-revoke-cancel">取消</button>' +
         '<button class="button danger" type="button" data-action="channel-revoke-confirm" data-channel="' +
-        escaped(ctx, channelId) + '">确认撤销 · 模拟</button>',
+        escaped(ctx, channelId) + '">确认撤回鉴权</button>',
     })
     return true
   }
@@ -956,8 +1064,8 @@
     return mode
   }
 
-  function trySession(ctx, channelId, sessionId) {
-    const mode = selectTrialSession(ctx, channelId, sessionId)
+  function trySession(ctx, channelId, sessionId, { allowUnavailable = false } = {}) {
+    const mode = selectTrialSession(ctx, channelId, sessionId, { allowUnavailable })
     if (!mode) return false
     ctx.go('simulator')
     focusAfterRender(mode === 'query' ? '#sim-query-command' : '#sim-text', { preventScroll: false })
@@ -1002,7 +1110,26 @@
       if (!sections.includes(dataset.section)) return false
       const view = ctx.view.channels ||= {}
       view.section = dataset.section
+      view.incidentChannel = ''
+      view.incidentLimit = 4
       renderAndFocus(ctx, `.channel-section-button[data-section="${view.section}"]`)
+      return true
+    }
+    if (name === 'channel-show-history') {
+      if (!['wecom', 'wechat'].includes(channelId)) return false
+      const view = ctx.view.channels ||= {}
+      view.section = 'incidents'
+      view.incidentChannel = channelId
+      view.incidentLimit = 4
+      renderAndFocus(ctx, '.channel-section-button[data-section="incidents"]')
+      return true
+    }
+    if (name === 'channel-history-all') {
+      const view = ctx.view.channels ||= {}
+      view.section = 'incidents'
+      view.incidentChannel = ''
+      view.incidentLimit = 4
+      renderAndFocus(ctx, '.channel-section-button[data-section="incidents"]')
       return true
     }
     if (name === 'channel-open-simulator') {
@@ -1010,6 +1137,9 @@
       return true
     }
     if (name === 'channel-try-session') return trySession(ctx, channelId, dataset.session)
+    if (name === 'channel-try-connection') {
+      return trySession(ctx, channelId, dataset.session, { allowUnavailable: true })
+    }
     if (name === 'channel-open-inbox' || name === 'sim-open-inbox') {
       ctx.go('inbox')
       return true
@@ -1032,7 +1162,13 @@
       ctx.closeDialog()
       return true
     }
-    if (name === 'channel-enable') return setConnection(ctx, channelId, 'enable')
+    if (name === 'channel-enable') return openEnableDialog(ctx, channelId)
+    if (name === 'channel-enable-simulate-ready') return simulateEnableReadiness(ctx, channelId)
+    if (name === 'channel-enable-confirm') return confirmEnable(ctx, channelId)
+    if (name === 'channel-enable-cancel') {
+      ctx.closeDialog()
+      return true
+    }
     if (name === 'channel-disable') return setConnection(ctx, channelId, 'disable')
     if (name === 'channel-demo-expire') return setConnection(ctx, channelId, 'demo-expire')
     if (name === 'channel-demo-partial') return setConnection(ctx, channelId, 'demo-partial')
@@ -1052,6 +1188,8 @@
       view.section = ['connections', 'disclosures', 'incidents'].includes(dataset.section)
         ? dataset.section
         : 'connections'
+      view.incidentChannel = ''
+      view.incidentLimit = 4
       ctx.go('channels')
       return true
     }

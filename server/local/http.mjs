@@ -5,6 +5,7 @@ import Fastify from 'fastify'
 import { build } from 'vite'
 import { ApiError, notFound } from '../access/problem.mjs'
 import { registerAccessRoutes } from '../access/routes.mjs'
+import { registerBridgeRoutes } from '../bridge/routes.mjs'
 import { isSQLiteBusy } from '../storage/sqlite.mjs'
 import { LOOPBACK } from './directory.mjs'
 
@@ -55,7 +56,7 @@ export async function buildLocalWeb() {
   return bundle.output
 }
 
-export function createLocalHttp({ port, files, databaseReady, getAccess }) {
+export function createLocalHttp({ port, files, databaseReady, getAccess, getBridge = () => getAccess()?.bridge }) {
   const authority = `${LOOPBACK}:${port}`
   const origin = `http://${authority}`
   const app = Fastify({
@@ -98,6 +99,7 @@ export function createLocalHttp({ port, files, databaseReady, getAccess }) {
   })
 
   registerAccessRoutes(app, getAccess)
+  registerBridgeRoutes(app, getBridge)
 
   for (const file of files) {
     const path = file.fileName === 'index.html' ? '/' : `/${file.fileName}`

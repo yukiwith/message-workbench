@@ -1,0 +1,212 @@
+import { randomUUID } from 'node:crypto'
+import { isProviderId } from '../core/validation.mjs'
+
+const messageCommand = 'aibot_msg_callback'
+const maximumReplyBytes = 20_480
+
+function safeMessage(value, secrets) {
+  let message
+  try {
+    message = typeof value === 'string' ? value : String(value ?? '企微传输错误。')
+  } catch {
+    message = '企微传输错误。'
+  }
+
+  for (const secret of secrets) {
+    if (typeof secret === 'string' && secret.length > 0) message = message.replaceAll(secret, '[已隐藏]')
+  }
+  return message
+    .replace(/("?response_url"?\s*:\s*)("[^"]*"|'[^']*'|[^,}\s]+)/giu, '$1"[已隐藏]"')
+    .replace(/https?:\/\/[^\s"'<>]+/giu, '[链接已隐藏]')
+}
+
+function validTextFrame(frame, { botId, allowedSenderId, authenticated }) {
+  if (!authenticated || frame?.cmd !== messageCommand) return null
+  const body = frame.body
+  if (body?.aibotid !== botId || body.chattype !== 'single' || body.msgtype !== 'text'
+      || !isProviderId(body.msgid) || !isProviderId(body.from?.userid)) return null
+  if (Object.hasOwn(body, 'chatid') && body.chatid !== body.from.userid) return null
+  if (allowedSenderId !== undefined && body.from.userid !== allowedSenderId) return null
+  if (typeof body.text?.content !== 'string') return null
+  if (typeof frame.headers?.req_id !== 'string' || !frame.headers.req_id) return null
+
+  return {
+    providerSenderId: body.from.userid,
+    providerConversationId: body.from.userid,
+    providerMessageId: body.msgid,
+    text: body.text.content,
+    replyHeaders: { req_id: frame.headers.req_id },
+  }
+}
+
+export function startWeComTransport({
+  WSClient,
+  botId,
+  secret,
+  allowedSenderId,
+  onConnected,
+  onOnline,
+  onOffline,
+  onMessage,
+  logger,
+  onError,
+} = {}) {
+  if (typeof WSClient !== 'function') throw new TypeError('WSClient 须为已加载的企微 SDK 客户端类。')
+  if (!isProviderId(botId)) throw new TypeError('botId 无效。')
+  if (typeof secret !== 'string' || secret.length === 0) throw new TypeError('企微 secret 无效。')
+  if (allowedSenderId !== undefined && !isProviderId(allowedSenderId)) {
+    throw new TypeError('allowedSenderId 无效。')
+  }
+  if (typeof onMessage !== 'function') throw new TypeError('onMessage 必须是函数。')
+  for (const [name, callback] of Object.entries({ onConnected, onOnline, onOffline, onError })) {
+    if (callback !== undefined && typeof callback !== 'function') {
+      throw new TypeError(`${name} 必须是函数。`)
+    }
+  }
+
+  const secrets = [secret, botId]
+  function writeLog(level, message) {
+    try {
+      logger?.[level]?.(safeMessage(message, secrets))
+    } catch {
+      // Logging must not break message delivery.
+    }
+  }
+
+  function reportError(error) {
+    const safeError = new Error(safeMessage(error instanceof Error ? error.message : error, secrets))
+    writeLog('error', safeError.message)
+    if (typeof onError === 'function') {
+      try {
+        Promise.resolve(onError(safeError)).catch(() => {})
+      } catch {
+        // A reporting callback must not escape the SDK event handler.
+      }
+    }
+  }
+
+  function notify(callback, details) {
+    if (typeof callback !== 'function') return
+    try {
+      Promise.resolve(callback(details)).catch(reportError)
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  const sdkLogger = Object.fromEntries(['debug', 'info', 'warn', 'error'].map(level => [
+    level,
+    message => writeLog(level, message),
+  ]))
+
+  let client
+  try {
+    client = new WSClient({ botId, secret, logger: sdkLogger })
+  } catch (error) {
+    throw new Error(safeMessage(error instanceof Error ? error.message : error, secrets))
+  }
+  if (typeof client.on !== 'function' || typeof client.connect !== 'function'
+      || typeof client.disconnect !== 'function' || typeof client.replyStream !== 'function') {
+    throw new TypeError('企微 SDK 客户端缺少必要的连接、事件或同帧回复方法。')
+  }
+
+  let connected = false
+  let authenticated = false
+  let stopped = false
+  const listeners = []
+
+  function listen(eventName, handler) {
+    client.on(eventName, handler)
+    listeners.push([eventName, handler])
+  }
+
+  function markOffline(reason) {
+    if (!connected && !authenticated) return
+    connected = false
+    authenticated = false
+    notify(onOffline, {
+      reason: safeMessage(reason, secrets),
+      disconnectedAt: new Date(Date.now()).toISOString(),
+    })
+  }
+
+  listen('connected', () => {
+    if (stopped) return
+    connected = true
+    notify(onConnected, { connectedAt: new Date(Date.now()).toISOString() })
+    writeLog('info', '企微 WebSocket 已连接，正在等待认证。')
+  })
+
+  listen('authenticated', () => {
+    if (stopped || authenticated) return
+    authenticated = true
+    notify(onOnline, { authenticatedAt: new Date(Date.now()).toISOString() })
+    writeLog('info', '企微 Gateway 已认证。')
+  })
+
+  listen('disconnected', reason => markOffline(reason || 'disconnected'))
+  listen('reconnecting', () => markOffline('reconnecting'))
+  listen('event.disconnected_event', () => markOffline('server_disconnected'))
+  listen('error', reportError)
+  listen('message.text', frame => {
+    if (stopped) return
+    const message = validTextFrame(frame, { botId, allowedSenderId, authenticated })
+    if (!message) return
+
+    const receivedAt = Date.now()
+    const replyFrame = { headers: message.replyHeaders }
+    const normalizedMessage = {
+      providerSenderId: message.providerSenderId,
+      providerConversationId: message.providerConversationId,
+      providerMessageId: message.providerMessageId,
+      text: message.text,
+      occurredAt: null,
+      receivedAt,
+      reply: async text => {
+        if (stopped || !authenticated) throw new Error('企微连接当前未认证，无法回复。')
+        if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > maximumReplyBytes) {
+          throw new TypeError('企微回复内容必须为不超过 20 KiB 的文本。')
+        }
+
+        let acknowledgement
+        try {
+          acknowledgement = await client.replyStream(replyFrame, randomUUID(), text, true)
+        } catch (error) {
+          throw new Error(safeMessage(error instanceof Error ? error.message : error, secrets))
+        }
+        if (acknowledgement?.errcode !== 0) throw new Error('企微回复未收到成功确认。')
+        return { accepted: true, acknowledgedAt: new Date(Date.now()).toISOString() }
+      },
+    }
+
+    notify(onMessage, normalizedMessage)
+  })
+
+  function stop() {
+    if (stopped) return
+    markOffline('transport_stopped')
+    stopped = true
+    const removeListener = typeof client.off === 'function'
+      ? client.off.bind(client)
+      : client.removeListener?.bind(client)
+    if (removeListener) {
+      for (const [eventName, handler] of listeners) removeListener(eventName, handler)
+    }
+    try {
+      client.disconnect()
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  try {
+    client.connect()
+  } catch (error) {
+    stop()
+    const safeError = new Error(safeMessage(error instanceof Error ? error.message : error, secrets))
+    reportError(safeError)
+    throw safeError
+  }
+
+  return { stop, close: stop }
+}

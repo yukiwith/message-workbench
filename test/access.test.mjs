@@ -338,7 +338,7 @@ test('npm start 会话、CSRF 与双工作区授权按接口契约隔离', { tim
 
   t.after(async () => {
     for (const child of processes) await stopOwnedProcessTree(child).catch(() => {})
-    await rm(dataDirectory, { recursive: true, force: true })
+    await rm(dataDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
   const firstServer = startNpm('npm start', dataDirectory, port)

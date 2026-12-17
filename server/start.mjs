@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import { createAccessServices } from './access/index.mjs'
+import { loadBridgeKeys } from './bridge/auth.mjs'
 import { ensureInitialWorkspace } from './local/bootstrap.mjs'
 import { localConfig, LOOPBACK, openDataDirectory, StartupError } from './local/directory.mjs'
 import { buildLocalWeb, createLocalHttp } from './local/http.mjs'
@@ -21,6 +22,14 @@ async function start() {
   let probe
   let access
   try {
+    let bridgeKeys
+    try {
+      bridgeKeys = loadBridgeKeys(directory.directory)
+    } catch (error) {
+      if (!(error instanceof StartupError)) throw error
+      console.error(`${error.message} 桥接已停用。`)
+      bridgeKeys = new Map()
+    }
     const files = await buildLocalWeb().catch(error => {
       throw new StartupError('网页构建失败。请执行 npm ci 后使用 npm run build 检查。', 3, { cause: error })
     })
@@ -42,7 +51,7 @@ async function start() {
     const check = () => initialized.get(version)
     // Verify we can open a business write transaction before reporting ready.
     if (!inWriteTransaction(db, check)) throw new MaintenanceError('无法确认数据库初始化状态。')
-    access = createAccessServices(db)
+    access = createAccessServices(db, { bridgeKeys })
     probe = check
     signal.throwIfAborted()
 

@@ -600,11 +600,35 @@ dialog::backdrop { background: #19223273; }
   border-radius: 7px;
   background: var(--soft);
 }
+.connection-extras { display: grid; gap: 8px; padding-top: 3px; }
+.connection-extras > summary { color: var(--blue-deep); font-size: 12px; font-weight: 650; }
+.connection-extras > .channel-session-list { margin-top: 2px; }
+.connection-revoking-note { align-self: center; }
+.channel-history-link {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  color: var(--blue-deep);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+}
+.channel-history-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .channel-incident-row {
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
+.channel-revocation-record { align-items: flex-start; }
+.channel-revocation-record time { flex: 0 0 auto; white-space: nowrap; }
+.connection-record-title { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.channel-incidents-offline { display: grid; justify-items: start; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.channel-incidents-offline .button { min-height: 34px; }
+.channel-feedback { display: flex; align-items: flex-start; gap: 12px; width: min(470px, calc(100% - 28px)); max-width: none; padding: 10px 12px; }
+.channel-feedback .feedback-message { flex: 1; min-width: 0; }
+.channel-feedback .feedback-close { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; padding: 0; border: 1px solid #ffffff66; border-radius: 6px; color: inherit; background: transparent; }
+.channel-feedback .feedback-close:hover { background: #ffffff26; }
 
 .channel-session-name,
 .channel-session-flags {
@@ -625,6 +649,7 @@ dialog::backdrop { background: #19223273; }
 }
 
 .channel-session-name { gap: 4px 10px; }
+.channel-session-name.connection-row-copy { display: grid; gap: 3px; }
 .channel-session-copy { display: grid; min-width: 0; }
 .channel-session-flags { gap: 4px; }
 .channel-session-trial { flex: 0 0 auto; white-space: nowrap; }
@@ -951,6 +976,8 @@ dialog::backdrop { background: #19223273; }
   .channel-section-nav { column-gap: 2px; }
   .channel-section-button { gap: 3px; padding-inline: 7px; }
   .channel-session-row { flex-wrap: wrap; }
+  .channel-revocation-record { display: grid; }
+  .channel-revocation-record time { white-space: normal; }
 
   .channel-actions > .button,
   .sim-form-actions > .button,

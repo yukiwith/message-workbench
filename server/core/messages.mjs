@@ -19,8 +19,7 @@ function invalidInput(detail) {
   return new ApiError(422, 'INVALID_INPUT', detail)
 }
 
-function validateSubmission(input = {}) {
-  const text = input?.text
+export function validateMessageText(text) {
   if (typeof text !== 'string' || !text.trim()) {
     throw new ApiError(422, 'TEXT_REQUIRED', '请输入要保存的消息文本。')
   }
@@ -28,7 +27,11 @@ function validateSubmission(input = {}) {
   if (Buffer.byteLength(text, 'utf8') > maxTextBytes) {
     throw new ApiError(413, 'BODY_TOO_LARGE', '原文文本不能超过 16 KiB。')
   }
+  return text
+}
 
+function validateSubmission(input = {}) {
+  const text = validateMessageText(input?.text)
   const occurredAt = input.occurredAt == null ? null : readTimestamp(input.occurredAt, 'occurredAt')
   const requestHash = createHash('sha256')
     .update(JSON.stringify({ text, occurredAt }))
@@ -49,11 +52,16 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
     SELECT m.id, m.workspace_id, m.raw_id, m.owner_user_id, m.parse_time_zone,
       m.visibility, m.processing_state, m.review_reason, m.version,
       r.channel_id, r.conversation_id, r.external_message_id, r.sender_id,
-      r.occurred_at, r.original_text, r.received_at,
-      owner.username AS sender_username, i.id AS item_id, i.title AS item_title
+      r.occurred_at, r.original_text, r.received_at, r.attachment_state,
+      CASE WHEN r.channel_id = 'web' THEN owner.username ELSE sm.display_label END AS sender_display_name,
+      ca.label AS conversation_label, i.id AS item_id, i.title AS item_title
     FROM messages m
     JOIN raw_messages r ON r.workspace_id = m.workspace_id AND r.id = m.raw_id
     LEFT JOIN users owner ON owner.id = m.owner_user_id
+    LEFT JOIN conversation_access ca ON r.channel_id <> 'web' AND ca.workspace_id = r.workspace_id
+      AND ca.connection_id = r.connection_id AND ca.provider_conversation_id = r.conversation_id
+    LEFT JOIN sender_mappings sm ON r.channel_id <> 'web' AND sm.workspace_id = r.workspace_id
+      AND sm.connection_id = r.connection_id AND sm.provider_sender_id = r.sender_id
     LEFT JOIN items i ON i.workspace_id = m.workspace_id AND i.message_id = m.id
     WHERE m.workspace_id = ? AND m.id = ?
   `)
@@ -69,13 +77,13 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
   const countRecent = db.prepare(`
     SELECT count(*) AS count, min(r.received_at) AS oldest
     FROM messages m JOIN raw_messages r ON r.workspace_id = m.workspace_id AND r.id = m.raw_id
-    WHERE m.workspace_id = ? AND m.owner_user_id = ? AND r.channel_id = 'web' AND r.received_at > ?
+    WHERE m.workspace_id = ? AND m.owner_user_id = ? AND r.received_at > ?
   `)
   const insertRaw = db.prepare(`
     INSERT INTO raw_messages (
       workspace_id, channel_id, connection_id, conversation_id, external_message_id,
-      sender_id, occurred_at, original_text, received_at
-    ) VALUES (?, 'web', 'web', ?, ?, ?, ?, ?, ?)
+      sender_id, occurred_at, original_text, received_at, attachment_state
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (workspace_id, channel_id, connection_id, conversation_id, external_message_id) DO NOTHING
   `)
   const insertMessage = db.prepare(`
@@ -87,6 +95,11 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
   const insertReceipt = db.prepare(`
     INSERT INTO ingress_receipts (workspace_id, owner_user_id, submission_id, request_hash, message_id)
     VALUES (?, ?, ?, ?, ?)
+  `)
+  const findSourceMessage = db.prepare(`
+    SELECT m.id FROM raw_messages r JOIN messages m ON m.workspace_id = r.workspace_id AND m.raw_id = r.id
+    WHERE r.workspace_id = ? AND r.channel_id = ? AND r.connection_id = ? AND r.conversation_id = ?
+      AND r.external_message_id = ?
   `)
   const updateVisibility = db.prepare(`
     UPDATE messages SET visibility = ?, version = version + 1
@@ -155,10 +168,11 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
         occurredAt: formatTimestamp(message.occurred_at),
         receivedAt: formatTimestamp(message.received_at),
         parseTimeZone: message.parse_time_zone,
-        senderDisplayName: message.sender_username ?? undefined,
+        senderDisplayName: message.sender_display_name ?? undefined,
+        conversationLabel: message.conversation_label ?? undefined,
         submissionId: message.channel_id === 'web' && message.owner_user_id === userId
           ? message.external_message_id : undefined,
-        attachmentState: 'none',
+        attachmentState: message.attachment_state,
         platformLink: null,
       },
       reviewReason,
@@ -178,6 +192,27 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
 
   function recordHistory(entry) {
     return writeHistory({ ...entry, at: entry.at ?? now() })
+  }
+
+  function saveSource({ workspaceId, userId, channel, connectionId, conversationId, sourceMessageId, senderId,
+    occurredAt, text, attachmentState = 'none', timeZone, timestamp }) {
+    if (!Number.isSafeInteger(timestamp)) throw new RangeError('收件时间无效')
+    const recent = countRecent.get(workspaceId, userId, timestamp - rateWindowMs)
+    if (recent.count >= messagesPerMinute) {
+      const retryAfter = Math.max(1, Math.ceil((recent.oldest + rateWindowMs - timestamp) / 1000))
+      throw new ApiError(429, 'RATE_LIMITED', '提交过于频繁，请稍后重试。', { retryAfter, retryable: true })
+    }
+
+    const raw = insertRaw.run(workspaceId, channel, connectionId, conversationId, sourceMessageId, senderId,
+      occurredAt, text, timestamp, attachmentState)
+    if (raw.changes !== 1) return null
+
+    const messageId = randomUUID()
+    const reason = missingRelativeDateAnchor(text, occurredAt) ? 'AMBIGUOUS_TIME' : 'MODEL_DISABLED'
+    insertMessage.run(messageId, workspaceId, Number(raw.lastInsertRowid), userId, timeZone, reason)
+    recordHistory({ workspaceId, messageId, userId: channel === 'web' ? userId : null,
+      action: 'message.received', version: 1, at: timestamp })
+    return messageId
   }
 
   return {
@@ -201,40 +236,26 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
         }
 
         const timestamp = now()
-        if (!Number.isSafeInteger(timestamp)) throw new RangeError('收件时间无效')
-        const recent = countRecent.get(workspaceId, userId, timestamp - rateWindowMs)
-        if (recent.count >= messagesPerMinute) {
-          const retryAfter = Math.max(1, Math.ceil((recent.oldest + rateWindowMs - timestamp) / 1000))
-          throw new ApiError(429, 'RATE_LIMITED', '提交过于频繁，请稍后重试。', { retryAfter, retryable: true })
-        }
-
-        const rawInsert = insertRaw.run(
-          workspaceId,
-          userId,
-          submissionId,
-          userId,
-          occurredAt,
-          text,
-          timestamp,
-        )
-        if (rawInsert.changes !== 1) {
-          throw new ApiError(409, 'SOURCE_CONFLICT', '该网页来源键已关联到无法核对的原文。')
-        }
-        const rawId = Number(rawInsert.lastInsertRowid)
-        const messageId = randomUUID()
-        const reason = missingRelativeDateAnchor(text, occurredAt) ? 'AMBIGUOUS_TIME' : 'MODEL_DISABLED'
-        insertMessage.run(messageId, workspaceId, rawId, userId, member.time_zone, reason)
+        const messageId = saveSource({ workspaceId, userId, channel: 'web', connectionId: 'web', conversationId: userId,
+          sourceMessageId: submissionId, senderId: userId, occurredAt, text, timestamp, timeZone: member.time_zone })
+        if (!messageId) throw new ApiError(409, 'SOURCE_CONFLICT', '该网页来源键已关联到无法核对的原文。')
         insertReceipt.run(workspaceId, userId, submissionId, requestHash, messageId)
-        recordHistory({
-          workspaceId,
-          messageId,
-          userId,
-          action: 'message.received',
-          version: 1,
-          at: timestamp,
-        })
         return receipt(messageId, timestamp, 'review_required', false)
       })
+    },
+
+    storeChannelSource(source) {
+      if (!db.isTransaction) throw new Error('渠道原文须与收件回执在同一事务写入。')
+      const member = requireMember(source.userId, source.workspaceId)
+      return saveSource({ ...source, timeZone: member.time_zone })
+    },
+
+    hasStoredMessage(workspaceId, messageId) {
+      return Boolean(findReceiptMessage.get(workspaceId, messageId))
+    },
+
+    findSourceMessageId(workspaceId, channel, connectionId, conversationId, sourceMessageId) {
+      return findSourceMessage.get(workspaceId, channel, connectionId, conversationId, sourceMessageId)?.id ?? null
     },
 
     list(userId, workspaceId, query = {}) {

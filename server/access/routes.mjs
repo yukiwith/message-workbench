@@ -2,7 +2,7 @@ import { workspacePermissions } from './permissions.mjs'
 import { ApiError } from './problem.mjs'
 import { registerConversationRoutes } from './conversation-routes.mjs'
 import { registerInboxRoutes } from './inbox-routes.mjs'
-import { workspace, positiveVersion, text, choice, object, params, pageQuery } from './route-schemas.mjs'
+import { workspace, id, positiveVersion, text, choice, object, params, pageQuery } from './route-schemas.mjs'
 
 const prefix = '/api/v1'
 const noQuery = object({})
@@ -106,8 +106,29 @@ export function registerAccessRoutes(app, getAccess) {
   }, ({ connections }, { user }, request, reply) => {
     const { workspaceId, connectionId } = request.params
     const { view, statusCode } = connections.change(user.id, workspaceId, connectionId, request.body)
+    if (statusCode === 202) reply.header('Location', `${prefix}/workspaces/${workspaceId}/operations/${view.operationId}`)
     return reply.code(statusCode).send(view)
   })
+
+  route('GET', `${workspace}/operations/:operationId`, { params: params('workspaceId', 'operationId') },
+    ({ connections }, { user }, request, reply) => {
+      const view = connections.getRevocation(user.id, request.params.workspaceId, request.params.operationId)
+      if (view.state === 'running') reply.header('Retry-After', 2)
+      return view
+    })
+
+  route('GET', `${workspace}/channel-incidents`, {
+    params: params('workspaceId'),
+    querystring: object({ ...pageQuery.properties, connectionId: id, status: choice('open', 'resolved') }),
+  }, ({ channelIncidents }, { user }, request) => channelIncidents.list(user.id, request.params.workspaceId, request.query))
+
+  route('PATCH', `${workspace}/channel-incidents/:incidentId`, {
+    params: params('workspaceId', 'incidentId'),
+    body: object({ expectedVersion: positiveVersion, status: choice('resolved'), resolution: text(1, 250) },
+      ['expectedVersion', 'status', 'resolution']),
+  }, ({ channelIncidents }, { user }, request) => channelIncidents.resolve(
+    user.id, request.params.workspaceId, request.params.incidentId, request.body,
+  ))
 
   registerConversationRoutes(route)
   registerInboxRoutes(route)
