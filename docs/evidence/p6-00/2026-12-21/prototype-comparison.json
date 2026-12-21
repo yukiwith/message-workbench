@@ -1,0 +1,1856 @@
+{
+  "measuredUtc": "2026-12-21T03:24:19.558Z",
+  "sourceCommit": "7c1b75bec589e622dc75dd3cb81d9956adeac9e5",
+  "states": "Synthetic empty workspace, sign-in before input, and paste dialog before input. The approved prototype uses its fixture date and profile.",
+  "designEntry": "docs/03-原型/企微管理员流程/index.html",
+  "views": {
+    "formal": {
+      "wide": {
+        "login": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "工作台登录",
+          "selectedNavigation": null,
+          "topbar": null,
+          "title": null,
+          "titleStyle": null,
+          "shell": null,
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "board": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "事项看板",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "inbox": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "收件箱",
+          "selectedNavigation": "inbox",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            124.2,
+            322,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "review": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "待复核",
+          "selectedNavigation": "review",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            280,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "todos": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "待办",
+          "selectedNavigation": "todos",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "notices": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "通知",
+          "selectedNavigation": "notices",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            252,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "calendar": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "日历",
+          "selectedNavigation": "calendar",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "setup": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1350,
+          "heading": "本地配置",
+          "selectedNavigation": "setup",
+          "topbar": [
+            0,
+            0,
+            1350,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            420,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1134,
+            925.6
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "channels": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "渠道连接",
+          "selectedNavigation": "channels",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            294,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "workspace": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "工作区设置",
+          "selectedNavigation": "workspace",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            308,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "paste": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "粘贴消息",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": [
+            350.5,
+            199,
+            664,
+            502
+          ],
+          "actions": [
+            "取消",
+            "保存原文"
+          ]
+        },
+        "simulator": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1350,
+          "heading": "会话查询与模拟",
+          "selectedNavigation": "simulator",
+          "topbar": [
+            0,
+            0,
+            1350,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            252,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1134,
+            951.9
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": [],
+          "openedLocalPrototype": "/prototype/index.html#simulator"
+        }
+      },
+      "narrow": {
+        "login": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "工作台登录",
+          "selectedNavigation": null,
+          "topbar": null,
+          "title": null,
+          "titleStyle": null,
+          "shell": null,
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "board": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "事项看板",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "inbox": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "收件箱",
+          "selectedNavigation": "inbox",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            109.2,
+            299,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "review": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "待复核",
+          "selectedNavigation": "review",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            260,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "todos": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "待办",
+          "selectedNavigation": "todos",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "notices": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "通知",
+          "selectedNavigation": "notices",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            234,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "calendar": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "日历",
+          "selectedNavigation": "calendar",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            817.1
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "setup": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "本地配置",
+          "selectedNavigation": "setup",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            360,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1531.4
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "channels": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "渠道连接",
+          "selectedNavigation": "channels",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            273,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1435.5
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "workspace": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "工作区设置",
+          "selectedNavigation": "workspace",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            286,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            970.3
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "paste": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "粘贴消息",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": [
+            16,
+            133,
+            358,
+            577.9
+          ],
+          "actions": [
+            "取消",
+            "保存原文"
+          ]
+        },
+        "simulator": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "会话查询与模拟",
+          "selectedNavigation": "simulator",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            234,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1275.9
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": [],
+          "openedLocalPrototype": "/prototype/index.html#simulator"
+        }
+      }
+    },
+    "prototype": {
+      "wide": {
+        "login": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "管理员登录",
+          "selectedNavigation": "board",
+          "topbar": null,
+          "title": null,
+          "titleStyle": null,
+          "shell": null,
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "board": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "事项看板",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "inbox": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "收件箱",
+          "selectedNavigation": "inbox",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            124.2,
+            322,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "review": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "待复核",
+          "selectedNavigation": "review",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            280,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "todos": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "待办",
+          "selectedNavigation": "todos",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "notices": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "通知",
+          "selectedNavigation": "notices",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            252,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "calendar": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "日历",
+          "selectedNavigation": "calendar",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "setup": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1350,
+          "heading": "本地配置",
+          "selectedNavigation": "setup",
+          "topbar": [
+            0,
+            0,
+            1350,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            364,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1134,
+            886.5
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "channels": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1350,
+          "heading": "渠道连接",
+          "selectedNavigation": "channels",
+          "topbar": [
+            0,
+            0,
+            1350,
+            64
+          ],
+          "title": [
+            256.9,
+            132,
+            630,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1134,
+            893.9
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "workspace": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "工作区设置",
+          "selectedNavigation": "workspace",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            308,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        },
+        "paste": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1365,
+          "heading": "粘贴消息",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            1365,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            210,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1149,
+            836
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": [
+            350.5,
+            199,
+            664,
+            502
+          ],
+          "actions": [
+            "取消",
+            "提交并整理"
+          ]
+        },
+        "simulator": {
+          "viewport": [
+            1365,
+            900
+          ],
+          "scrollWidth": 1350,
+          "heading": "会话查询与模拟",
+          "selectedNavigation": "simulator",
+          "topbar": [
+            0,
+            0,
+            1350,
+            64
+          ],
+          "title": [
+            256.9,
+            98,
+            252,
+            44.4
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "37px",
+            "740"
+          ],
+          "shell": [
+            216,
+            64,
+            1134,
+            951.9
+          ],
+          "nav": [
+            0,
+            64,
+            216,
+            836
+          ],
+          "dialog": null,
+          "actions": []
+        }
+      },
+      "narrow": {
+        "login": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "管理员登录",
+          "selectedNavigation": "board",
+          "topbar": null,
+          "title": null,
+          "titleStyle": null,
+          "shell": null,
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "board": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "事项看板",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "inbox": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "收件箱",
+          "selectedNavigation": "inbox",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            109.2,
+            299,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "review": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "待复核",
+          "selectedNavigation": "review",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            260,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "todos": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "待办",
+          "selectedNavigation": "todos",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "notices": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "通知",
+          "selectedNavigation": "notices",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            234,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "calendar": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "日历",
+          "selectedNavigation": "calendar",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            817.1
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "setup": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "本地配置",
+          "selectedNavigation": "setup",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            338,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1448.4
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "channels": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "渠道连接",
+          "selectedNavigation": "channels",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            117,
+            360,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1625.8
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "workspace": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "工作区设置",
+          "selectedNavigation": "workspace",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            286,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1129.6
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        },
+        "paste": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "粘贴消息",
+          "selectedNavigation": "board",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            195,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            783
+          ],
+          "nav": null,
+          "dialog": [
+            16,
+            143.1,
+            358,
+            557.8
+          ],
+          "actions": [
+            "取消",
+            "提交并整理"
+          ]
+        },
+        "simulator": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scrollWidth": 390,
+          "heading": "会话查询与模拟",
+          "selectedNavigation": "simulator",
+          "topbar": [
+            0,
+            0,
+            390,
+            61
+          ],
+          "title": [
+            15,
+            83,
+            234,
+            34.8
+          ],
+          "titleStyle": [
+            "rgb(20, 33, 58)",
+            "rgba(0, 0, 0, 0)",
+            "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "29px",
+            "740"
+          ],
+          "shell": [
+            0,
+            61,
+            390,
+            1275.9
+          ],
+          "nav": null,
+          "dialog": null,
+          "actions": []
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+Date: 2026-12-21 (Asia/Shanghai)
+Workspace under test: 7c1b75bec589e622dc75dd3cb81d9956adeac9e5
+
+P6-00 candidate clean build
+Source: git archive of tracked files at commit 7c1b75bec589e622dc75dd3cb81d9956adeac9e5
+Command: git archive --format=zip --output source.zip 7c1b75bec589e622dc75dd3cb81d9956adeac9e5
+Archive SHA-256: 95A37EEEE378BC85C97F8613B911B721A7FC5281D455F019119C00690D9C744E
+package-lock.json SHA-256: 4FA16F03A059E488B8ADD79C66F2A0515B6D1E9A1847971C466C8DCE1796D8C3
+Node: v24.22.2
+npm: 11.19.1
+Command: npm ci --prefer-offline --no-audit --no-fund
+Exit code: 0
+Result: added 67 packages in 21s
+Command: npm run build
+Exit code: 0
+Result: Vite transformed 32 modules and built production assets
+Isolation: temporary directory outside repository, fresh node_modules, no real service started
+
+P6-00 isolated headless Chrome regression
+PowerShell: $env:MESSAGE_WORKBENCH_CHROME_E2E = "1"
+Command: npm test
+Node: v24.22.2
+npm: 11.19.1
+Chrome E2E test rows and final test summary:
+✔ 渠道连接页面核验启用、自动收起提示，并保留撤回历史 (10335.372ms)
+✔ 企微撤回后新登记自动完成绑定核验，且停用后等待新在线版本再启用 (14612.0748ms)
+✔ 正式渠道页按版本保存企微群权限，并由仅有披露权限的成员审批和撤销群摘要 (6506.0606ms)
+ℹ tests 129
+ℹ suites 0
+ℹ pass 129
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32308.8286
+Exit code: 0

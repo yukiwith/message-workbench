@@ -1,0 +1,78 @@
+{
+  "startUtc": "2026-12-21T03:09:34.072Z",
+  "endUtc": "2026-12-21T03:09:43.124Z",
+  "node": "v24.22.2",
+  "headlessChrome": "159.0.0.0",
+  "viewport": {
+    "width": 1365,
+    "height": 900
+  },
+  "entryPoint": "npm start (loopback, fresh temporary directory, no bridge credential/config, default manual review)",
+  "syntheticWebResults": {
+    "release": [
+      "receipt",
+      "same-key retry",
+      "original/source",
+      "manual review",
+      "edit and complete",
+      "states and history persisted after restart"
+    ],
+    "appointment": [
+      "receipt",
+      "manual review",
+      "both sides of midnight in calendar",
+      "original available on both sides of restart"
+    ],
+    "notice": [
+      "receipt",
+      "manual review",
+      "read",
+      "read history",
+      "read state persisted after restart"
+    ],
+    "unclear": [
+      "receipt",
+      "original source time omitted",
+      "manual review retained"
+    ]
+  },
+  "webSubmitHttpStatuses": [
+    201,
+    200,
+    201,
+    201,
+    201
+  ],
+  "timings": [
+    {
+      "sample": "发布待办",
+      "submitToReceiptVisibleMs": 86,
+      "reviewSubmitToItemVisibleMs": 70,
+      "submitToItemVisibleMs": 415
+    },
+    {
+      "sample": "个人预约",
+      "submitToReceiptVisibleMs": 65,
+      "reviewSubmitToItemVisibleMs": 79,
+      "submitToItemVisibleMs": 281
+    },
+    {
+      "sample": "团队通知",
+      "submitToReceiptVisibleMs": 73,
+      "reviewSubmitToItemVisibleMs": 76,
+      "submitToItemVisibleMs": 273
+    },
+    {
+      "sample": "时间含混",
+      "submitToReceiptVisibleMs": 67
+    }
+  ],
+  "isolatedSqlite": {
+    "schemaVersion": 8,
+    "sqliteVersion": "3.53.4",
+    "originals": 4,
+    "releaseOriginalsAfterRetry": 1,
+    "quickCheck": "ok",
+    "foreignKeyViolations": 0
+  }
+}
