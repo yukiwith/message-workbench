@@ -82,7 +82,7 @@ function bridgeState(row) {
     authorizationVersion: row.authorization_version,
   }
   if (row.retain_local_configuration === 1) state.retainLocalConfiguration = true
-  if (row.channel === 'wecom' && row.status === 'enabled' && row.gateway_state === 'online'
+  if (row.status === 'enabled' && row.gateway_state === 'online'
       && Number.isSafeInteger(row.intake_authorized_at) && row.intake_authorized_at > 0) {
     // Permission and capability changes can advance the epoch without a new enable action.
     state.intakeAuthorizedAt = new Date(Math.max(row.intake_authorized_at, row.updated_at)).toISOString()

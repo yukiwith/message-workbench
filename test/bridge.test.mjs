@@ -13,6 +13,9 @@ import { hashPassword } from '../server/access/password.mjs'
 import { createLocalAccount } from '../server/local/accounts.mjs'
 import { buildLocalWeb, createLocalHttp } from '../server/local/http.mjs'
 import { createLiveDirectBridge } from '../server/bridge/live-direct.mjs'
+import { isWeChatAccountRegistered } from '../scripts/live-wechat-account.mjs'
+import { createLiveWeChatRuntime } from '../scripts/live-wechat-runtime.mjs'
+import { WECHAT_PLUGIN_VERSION } from '../server/bridge/wechat-transport.mjs'
 import { startWeComTransport } from '../server/bridge/wecom-transport.mjs'
 import { initializeInstance } from '../server/storage/initialize.mjs'
 import { migrateDatabase } from '../server/storage/migrate.mjs'
@@ -72,6 +75,7 @@ async function createBridgeFixture(t, {
   port: fixturePort = port,
   includeWeb = false,
   writeWeComCredentials,
+  channel = 'wecom',
 } = {}) {
   const fixtureAuthority = `127.0.0.1:${fixturePort}`
   const directory = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-bridge-'))
@@ -182,15 +186,15 @@ async function createBridgeFixture(t, {
 
   async function reportOnline({
     includeGroup = false,
-    directConversationId = 'synthetic-direct-conversation',
+    directConversationId = channel === 'wechat' ? 'synthetic-wechat-sender' : 'synthetic-direct-conversation',
     groupConversationId = 'synthetic-group-conversation',
-    providerSenderId = 'synthetic-sender',
+    providerSenderId = channel === 'wechat' ? 'synthetic-wechat-sender' : 'synthetic-sender',
   } = {}) {
     const binding = await request('PUT', statePath(), {
       authorizationVersion: connection.authorizationVersion,
       gatewayVersion: 'synthetic-gateway-1',
-      pluginVersion: 'synthetic-wecom-1',
-      providerAccountId: 'synthetic-provider-account',
+      pluginVersion: channel === 'wechat' ? WECHAT_PLUGIN_VERSION : 'synthetic-wecom-1',
+      providerAccountId: channel === 'wechat' ? 'synthetic-wechat-account' : 'synthetic-provider-account',
       observedState: 'online',
       capabilities: {
         intake: 'available',
@@ -280,8 +284,8 @@ async function createBridgeFixture(t, {
   })
   const setupAccess = createAccessServices(database, { now: () => clock })
   const connection = setupAccess.connections.create(owner.userId, owner.workspaceId, randomUUID(), {
-    channel: 'wecom',
-    label: '签名桥接测试连接',
+    channel,
+    label: channel === 'wechat' ? '签名微信桥接测试连接' : '签名桥接测试连接',
   }).view
   const outsideConnection = setupAccess.connections.create(owner.userId, owner.workspaceId, randomUUID(), {
     channel: 'wechat',
@@ -363,17 +367,18 @@ async function createBridgeFixture(t, {
     event(providerMessageId = randomUUID(), text = '请整理这条合成消息', {
       conversationType = 'direct',
       providerConversationId = conversationType === 'group'
-        ? 'synthetic-group-conversation' : 'synthetic-direct-conversation',
+        ? 'synthetic-group-conversation'
+        : channel === 'wechat' ? 'synthetic-wechat-sender' : 'synthetic-direct-conversation',
       mentionsBot = conversationType === 'group',
     } = {}) {
       return {
         version: 1,
         connectionId: connection.id,
         authorizationVersion: connection.authorizationVersion,
-        providerAccountId: 'synthetic-provider-account',
+        providerAccountId: channel === 'wechat' ? 'synthetic-wechat-account' : 'synthetic-provider-account',
         providerConversationId,
         providerMessageId,
-        providerSenderId: 'synthetic-sender',
+        providerSenderId: channel === 'wechat' ? 'synthetic-wechat-sender' : 'synthetic-sender',
         conversationType,
         mentionsBot,
         occurredAt: timestamp,
@@ -429,6 +434,260 @@ async function clickBrowserButtonText(connection, text) {
   })()`)
   assert.equal(clicked, true, `Chrome 页面按钮可用：${text}`)
 }
+
+async function createWeChatRuntimeDirectory(t, accountId = 'synthetic-wechat-account') {
+  const clawDir = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-live-wechat-'))
+  const accountDirectory = path.join(clawDir, 'openclaw-weixin', 'accounts')
+  await mkdir(accountDirectory, { recursive: true })
+  const credentialTime = Date.now()
+  await writeFile(path.join(clawDir, 'openclaw-weixin', 'accounts.json'), JSON.stringify([accountId]), 'utf8')
+  await writeFile(path.join(accountDirectory, `${accountId}.json`), JSON.stringify({
+    baseUrl: 'https://ilinkai.weixin.qq.com',
+    token: 'synthetic-wechat-token',
+    userId: 'synthetic-wechat-sender',
+    savedAt: new Date(credentialTime).toISOString(),
+  }), { encoding: 'utf8', mode: 0o600 })
+  await writeFile(path.join(accountDirectory, `${accountId}.sync.json`), JSON.stringify({
+    get_updates_buf: 'synthetic-wechat-cursor-before',
+  }), { encoding: 'utf8', mode: 0o600 })
+  await writeFile(path.join(accountDirectory, `${accountId}.context-tokens.json`), JSON.stringify({
+    'synthetic-wechat-sender': 'synthetic-scan-proof',
+  }), { encoding: 'utf8', mode: 0o600 })
+  t.after(async () => rm(clawDir, { recursive: true, force: true }))
+  return { clawDir, credentialTime, accountId }
+}
+
+async function waitForRuntimeCondition(predicate, label, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error(`等待微信运行时状态超时：${label}`)
+}
+
+function waitForTransportStop(signal, onStopped) {
+  return new Promise((_, reject) => {
+    const stop = () => {
+      onStopped()
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+  })
+}
+
+function bridgeClientForFixture(fixture, options = {}) {
+  return {
+    async request(method, url, body) {
+      if (method === 'PUT' && body?.observedState === 'revocation_confirmed'
+          && options.failRevocationConfirmation?.()) {
+        options.onConfirmationAttempt?.()
+        throw Object.assign(new Error('synthetic workbench outage'), { status: 503 })
+      }
+      const response = await fixture.request(method, url, body)
+      const data = response.json()
+      if (response.statusCode >= 400) {
+        throw Object.assign(new Error(data.detail ?? 'synthetic workbench request failed'), {
+          status: response.statusCode,
+          code: data.code,
+        })
+      }
+      if (method === 'GET' && data.status === 'revoking') options.onRevokingRead?.()
+      if (method === 'PUT' && body?.observedState === 'revocation_confirmed') options.onConfirmationAttempt?.()
+      return { status: response.statusCode, data }
+    },
+  }
+}
+
+test('个人微信撤回先中断轮询，Gateway 冲突和确认短错后可恢复签名完成', async t => {
+  const fixture = await createBridgeFixture(t, { channel: 'wechat' })
+  const { clawDir, accountId } = await createWeChatRuntimeDirectory(t)
+  let runtimeNow = Date.now() + 10_000
+  fixture.setClock(runtimeNow)
+  const enabled = await fixture.enableConnection()
+  const ownershipCalls = []
+  const runtimeEvents = []
+  const operationOrder = []
+  let ownership = 'exclusive'
+  let failNextConfirmation = false
+  let confirmationAttempts = 0
+  let pollRequests = 0
+  let pollIsWaiting = false
+  let activeRuntime
+
+  const runtime = createLiveWeChatRuntime({
+    clawDir,
+    gatewayVersion: 'synthetic-gateway-1',
+    clientFor: () => bridgeClientForFixture(fixture, {
+      failRevocationConfirmation() {
+        if (!failNextConfirmation) return false
+        failNextConfirmation = false
+        return true
+      },
+      onConfirmationAttempt() {
+        confirmationAttempts += 1
+        operationOrder.push('confirmation-attempt')
+      },
+      onRevokingRead() { operationOrder.push('revoking-read') },
+    }),
+    getPluginVersion: () => WECHAT_PLUGIN_VERSION,
+    async checkOwnership(selectedAccountId, allowMissingWeChat = false) {
+      ownershipCalls.push({ selectedAccountId, allowMissingWeChat })
+      return ownership
+    },
+    signal: new AbortController().signal,
+    record(event) { runtimeEvents.push(event) },
+    now: () => runtimeNow,
+    async fetchImpl(input, init) {
+      const url = new URL(input)
+      assert.equal(url.origin, 'https://ilinkai.weixin.qq.com')
+      assert.ok(url.pathname.endsWith('/ilink/bot/getupdates'))
+      pollRequests += 1
+      if (pollRequests === 1) {
+        return new Response(JSON.stringify({
+          ret: 0,
+          msgs: [],
+          get_updates_buf: 'synthetic-wechat-cursor-after',
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (pollRequests === 2) {
+        pollIsWaiting = true
+        return waitForTransportStop(init.signal, () => operationOrder.push('poll-stopped'))
+      }
+      throw new Error('微信撤回后不应重新发起轮询。')
+    },
+  })
+  activeRuntime = runtime
+  t.after(async () => activeRuntime?.stop())
+
+  const initialTarget = {
+    ...fixture.access.connections.list(fixture.owner.userId, fixture.owner.workspaceId, {}).items
+      .find(item => item.id === fixture.connection.id),
+    accountId,
+  }
+  await runtime.reconcile(initialTarget)
+  await waitForRuntimeCondition(() => pollIsWaiting, '微信长轮询启动')
+  assert.equal(pollRequests, 2)
+
+  const current = fixture.access.connections.list(fixture.owner.userId, fixture.owner.workspaceId, {}).items
+    .find(item => item.id === fixture.connection.id)
+  const revokePath = `/api/v1/workspaces/${fixture.owner.workspaceId}/connections/${fixture.connection.id}`
+  const revokedRequest = await fixture.adminRequest('PATCH', revokePath, {
+    expectedVersion: current.version,
+    action: 'revoke',
+  })
+  assert.equal(revokedRequest.statusCode, 202, revokedRequest.body)
+  const revokingTarget = { ...revokedRequest.json(), accountId, revokeStartedAt: runtimeNow }
+
+  const oldIngress = await fixture.request('POST', eventPath, {
+    ...fixture.event('wechat-pre-revocation-version'),
+    authorizationVersion: enabled.authorizationVersion,
+  })
+  assertProblem(oldIngress, 409, 'AUTHORIZATION_CHANGED')
+
+  ownership = 'conflict'
+  await runtime.reconcile(revokingTarget)
+  const stoppedPollIndex = operationOrder.indexOf('poll-stopped')
+  const readRevocationIndex = operationOrder.indexOf('revoking-read')
+  assert.ok(stoppedPollIndex >= 0, 'the active iLink poll ends before revocation is checked')
+  assert.ok(readRevocationIndex > stoppedPollIndex, 'revoking state is read after polling stops')
+  assert.equal(confirmationAttempts, 0, 'a running Gateway poller prevents revocation confirmation')
+  assert.equal(pollRequests, 2, 'the old account is not polled again')
+  assert.equal(isWeChatAccountRegistered(clawDir, accountId), true)
+
+  ownership = 'exclusive'
+  failNextConfirmation = true
+  runtimeNow += 10_000
+  fixture.setClock(runtimeNow)
+  await runtime.reconcile(revokingTarget)
+  assert.equal(confirmationAttempts, 1)
+  assert.equal(isWeChatAccountRegistered(clawDir, accountId), false,
+    'local credentials are cleared before the transient confirmation failure')
+  assert.equal(fixture.access.connections.list(fixture.owner.userId, fixture.owner.workspaceId, {}).items
+    .find(item => item.id === fixture.connection.id).status, 'revoking')
+
+  runtimeNow += 10_000
+  fixture.setClock(runtimeNow)
+  await runtime.reconcile(revokingTarget)
+  assert.equal(confirmationAttempts, 2, 'recovery sends one confirmation after the failed attempt')
+  assert.deepEqual(ownershipCalls.slice(-2), [
+    { selectedAccountId: accountId, allowMissingWeChat: false },
+    { selectedAccountId: accountId, allowMissingWeChat: true },
+  ])
+  assert.equal(pollRequests, 2)
+
+  const finalState = await fixture.request('GET', fixture.statePath())
+  assert.equal(finalState.statusCode, 200, finalState.body)
+  assert.equal(finalState.json().status, 'revoked')
+  assert.ok(runtimeEvents.some(event => event.action === 'gateway_revocation_confirmed'))
+
+  runtimeNow += 10_000
+  fixture.setClock(runtimeNow)
+  await runtime.reconcile(revokingTarget)
+  assert.equal(confirmationAttempts, 2, 'a confirmed revocation is never submitted a second time')
+  assert.equal(pollRequests, 2)
+})
+
+test('个人微信 -14 将连接标为 expired，重启时不再用旧凭据轮询', async t => {
+  const fixture = await createBridgeFixture(t, { channel: 'wechat' })
+  const { clawDir, accountId } = await createWeChatRuntimeDirectory(t)
+  const runtimeNow = Date.now() + 10_000
+  fixture.setClock(runtimeNow)
+  await fixture.enableConnection()
+  let ownershipChecks = 0
+  let pollRequests = 0
+  let activeRuntime
+
+  const createRuntime = () => createLiveWeChatRuntime({
+    clawDir,
+    gatewayVersion: 'synthetic-gateway-1',
+    clientFor: () => bridgeClientForFixture(fixture),
+    getPluginVersion: () => WECHAT_PLUGIN_VERSION,
+    async checkOwnership(selectedAccountId) {
+      assert.equal(selectedAccountId, accountId)
+      ownershipChecks += 1
+      return 'exclusive'
+    },
+    signal: new AbortController().signal,
+    record() {},
+    now: () => runtimeNow,
+    async fetchImpl(input) {
+      assert.ok(new URL(input).pathname.endsWith('/ilink/bot/getupdates'))
+      pollRequests += 1
+      return new Response('{"ret":-14}', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    },
+  })
+
+  const runtime = createRuntime()
+  activeRuntime = runtime
+  t.after(async () => activeRuntime?.stop())
+  const enabled = fixture.access.connections.list(fixture.owner.userId, fixture.owner.workspaceId, {}).items
+    .find(item => item.id === fixture.connection.id)
+  await runtime.reconcile({ ...enabled, accountId })
+
+  await waitForRuntimeCondition(() => fixture.access.connections.list(
+    fixture.owner.userId, fixture.owner.workspaceId, {},
+  ).items.find(item => item.id === fixture.connection.id).status === 'expired', '陈旧令牌过期状态')
+  assert.equal(pollRequests, 1, 'ret=-14 ends the poller without a retry')
+  assert.equal(ownershipChecks, 1)
+
+  await runtime.stop()
+  const expiredView = fixture.access.connections.list(fixture.owner.userId, fixture.owner.workspaceId, {}).items
+    .find(item => item.id === fixture.connection.id)
+  const updatedAt = fixture.database.prepare('SELECT updated_at FROM connections WHERE id = ?')
+    .get(fixture.connection.id).updated_at
+  const restartedRuntime = createRuntime()
+  activeRuntime = restartedRuntime
+  await restartedRuntime.reconcile({ ...expiredView, accountId, updatedAt })
+  assert.equal(ownershipChecks, 1, 'an expired account is not revalidated with its old token after restart')
+  assert.equal(pollRequests, 1, 'restart does not create another iLink poller')
+  await restartedRuntime.stop()
+  activeRuntime = undefined
+})
 
 test('桥接配置缺省时关闭，登记的密钥只开放明确连接范围', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-bridge-config-'))

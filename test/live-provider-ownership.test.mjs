@@ -212,6 +212,20 @@ test('releasing WeCom keeps the WeChat-only ownership check active', async () =>
   }) }), 'exclusive', 'personal-only check ignores WeCom fields')
 })
 
+test('an unregistered WeChat account may be absent only during revocation and with complete status', async () => {
+  const options = { wechatAccountId: 'bound', signal: new AbortController().signal, record() {},
+    checkWeCom: () => false, retryDelayMs: 0 }
+  const absent = { channelAccounts: { 'openclaw-weixin': [{ accountId: 'other', running: true }] } }
+  assert.equal(await checkProviderOwnership({ ...options, readStatus: async () => absent }), 'unavailable')
+  assert.equal(await checkProviderOwnership({ ...options, allowMissingWeChat: true,
+    readStatus: async () => absent }), 'exclusive')
+  assert.equal(await checkProviderOwnership({ ...options, allowMissingWeChat: true,
+    readStatus: async () => ({ ...absent, partial: true }) }), 'unavailable')
+  assert.equal(await checkProviderOwnership({ ...options, allowMissingWeChat: true,
+    readStatus: async () => ({ channelAccounts: { 'openclaw-weixin': [{ accountId: 'bound', running: true }] } }) }),
+  'conflict')
+})
+
 test('stopping the bridge cancels the status retry', async () => {
   const controller = new AbortController()
   const observations = []

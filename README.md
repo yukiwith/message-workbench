@@ -120,6 +120,103 @@ node --test test/bridge.test.mjs
 
 仅验证企微时，先确认 OpenClaw 原企微收发已暂停，再使用 `-Mode Gateway -WeComOnly -AllowUndatedWeComLive` 启动签名桥接。
 
+#### 个人微信 ClawBot 安装与连接
+
+本机已核验组合为 OpenClaw `2026.12.12` 和腾讯官方插件 `@tencent-weixin/openclaw-weixin@2.4.10`。首次安装在 Gateway 主机的 PowerShell 7 执行以下命令，由账号持有人扫码绑定唯一获准测试账号。已按此版本完成绑定时，从查询状态开始。 [腾讯微信插件说明](https://github.com/Tencent/openclaw-weixin/blob/v2.4.10/README.zh_CN.md) · [OpenClaw 单账号运行控制](https://docs.openclaw.ai/cli/channels#per-account-recovery-non-destructive)
+
+```powershell
+openclaw --version
+openclaw plugins install '@tencent-weixin/openclaw-weixin@2.4.10'
+openclaw config set plugins.entries.openclaw-weixin.enabled true
+openclaw channels login --channel openclaw-weixin
+openclaw gateway restart
+openclaw gateway call channels.status --json
+```
+
+如果插件已启用，保留当前配置并跳过启用命令。持有人在手机微信扫描本机终端显示的二维码并确认绑定。登录后从状态输出的 `channelAccounts['openclaw-weixin']` 确认只有一个账号，记录其 `accountId` 并确认 `running` 为 `true`。
+
+先用官方插件收取一条持有人本人发来的合成私聊消息，并确认同一私聊收到回复。此消息用于核对本人发送者并生成该账号的轮询游标和私聊证明。切换到工作台前，按同一账号停止原轮询并复查状态。
+
+```powershell
+$wechatAccountId = Read-Host '填入 status 输出中的 accountId'
+$wechatStopParams = @{
+  channel = 'openclaw-weixin'
+  accountId = $wechatAccountId
+} | ConvertTo-Json -Compress
+
+openclaw gateway call channels.stop --params $wechatStopParams
+openclaw gateway call channels.status --json
+```
+
+`channels.stop` 保留扫码绑定。启动工作台轮询前，从 `channelAccounts['openclaw-weixin']` 确认同一 `accountId` 的 `running` 为 `false`。
+
+首次建立工作台连接时，启动本机网页并登录，在「渠道连接」创建个人微信连接。记录该连接 ID。工作台桥接配置按此 ID 限定密钥范围。首次工作台尚无桥接配置时，可先用 `npm start` 启动网页完成登记。连接 ID 建立后再准备密钥和 `bridge.json`。
+
+以下 PowerShell 7 示例为当前 Windows 用户首次创建 32 字节随机桥接密钥，并用 Windows DPAPI 保存到工作台数据目录。若密钥文件已存在，沿用原文件和 `bridge.json` 条目。以同一 Windows 用户启动 Workbench 和 Gateway。
+
+```powershell
+$bridgeDataDirectory = if ($env:MESSAGE_WORKBENCH_DATA_DIR) {
+  $env:MESSAGE_WORKBENCH_DATA_DIR
+} else {
+  Join-Path $env:LOCALAPPDATA 'MessageWorkbench'
+}
+$bridgeConfigDirectory = Join-Path $bridgeDataDirectory 'config'
+New-Item -ItemType Directory -Path $bridgeConfigDirectory -Force | Out-Null
+$protectedSecretPath = Join-Path $bridgeConfigDirectory 'wechat-bridge-key.dpapi'
+if (Test-Path -LiteralPath $protectedSecretPath) {
+  throw '微信桥接密钥文件已存在，请沿用现有密钥。'
+}
+
+$bridgeKeyBytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+$bridgeSecret = [Convert]::ToBase64String($bridgeKeyBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$bridgeSecureSecret = ConvertTo-SecureString -String $bridgeSecret -AsPlainText -Force
+$protectedBridgeSecret = ConvertFrom-SecureString -SecureString $bridgeSecureSecret
+[System.IO.File]::WriteAllText($protectedSecretPath, $protectedBridgeSecret)
+$bridgeSecureSecret.Dispose()
+[Array]::Clear($bridgeKeyBytes, 0, $bridgeKeyBytes.Length)
+Remove-Variable bridgeSecret, bridgeSecureSecret, protectedBridgeSecret, bridgeKeyBytes
+```
+
+在工作台数据目录的 `config/bridge.json` 中新增微信密钥条目。将示例连接 ID 替换为刚登记连接的实际 ID。已有企微密钥时保留原条目，再添加微信条目。每个条目使用独立密钥，并只列出该密钥获准访问的连接 ID。配置字段只保存 `secretRef`，实际密钥由启动脚本从同用户 DPAPI 文件导入进程环境。
+
+```json
+{
+  "keys": [
+    {
+      "keyId": "wechat-local",
+      "secretRef": "WB_BRIDGE_WECHAT_SECRET",
+      "connectionIds": ["00000000-0000-4000-8000-000000000001"]
+    }
+  ]
+}
+```
+
+结束用于登记连接的工作台进程后，从仓库根目录启动工作台和实时桥接。
+
+```powershell
+.\scripts\start-local-live.ps1 -Mode Workbench
+```
+
+```powershell
+.\scripts\start-local-live.ps1 -Mode Gateway
+```
+
+`-Mode Gateway` 在只登记个人微信连接时即可启动。已有双路连接时，普通 Gateway 模式会复用同一桥接进程和运行锁。若当前进程以 `-WeComOnly` 启动，先在该终端按 Ctrl+C 结束，再以普通 `-Mode Gateway` 运行以包含微信。企微确需使用无原发时间实时口径时，可在普通 Gateway 命令上保留已获准的 `-AllowUndatedWeComLive`。
+
+Gateway 上报微信本人私聊和本人发送者后，管理员在现有工作台渠道连接流程中读取会话和发送者。通过 `PUT {W}/connections/{id}/conversations/{conversationId}` 显式允许收件、查询和回复，再通过 `PUT {W}/connections/{id}/senders/{senderRef}` 将发送者映射到当前工作区的活跃成员。两次请求分别使用各自当前 `version` 作为 `expectedVersion`。最后在工作台连接卡片确认启用。个人微信只允许私聊。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问)
+
+工作台先保存原文，再在收到该条消息后的 `10` 秒回复窗口内消费一次发送许可。回复上下文过期后须由本人发起新私聊消息，才能取得新的回复上下文。
+
+联调时核对入箱回执和平台 `accepted` 回执，再由持有人确认同一私聊的手机端实收。记录合成样例的时间、状态和错误码，截图遮蔽账号标识、二维码和会话内容中的敏感信息。
+
+#### 个人微信停用、撤回与恢复
+
+在工作台连接卡片选择「停用连接」会保留扫码绑定和连接授权。确认 Gateway 在线后，可在工作台显式重新启用。选择「撤回鉴权」并确认后，工作台立即拒绝该连接的新收件和待发回复。保持 `-Mode Gateway` 运行，直到「接入记录」显示「授权已撤销」。桥接先停止自己的轮询，核实 OpenClaw 原轮询也已停止，再清理该账号的扫码凭据、游标、上下文、索引项和配对白名单，签名报告完成。若原轮询仍在运行，操作者用上述 `channels.stop` 停止同一账号。进程中断后，以原连接和密钥配置启动已停止的进程，撤回会继续处理。
+
+若还要撤销手机端绑定，由账号持有人在手机微信确认。凭据过期后若继续使用同一账号，先结束正在处理微信的工作台实时桥接。持有人在同一 Gateway 主机重新执行 `openclaw channels login --channel openclaw-weixin` 并扫码。若原插件仍停用，用同一账号参数执行 `openclaw gateway call channels.start --params $wechatStopParams`。用原插件收取一条新的本人私聊，确认回复并生成游标，再依上文停止同一账号原轮询。复用原工作台连接，启动实时桥接并核对在线后显式重新启用。
+
+平台报告旧 token 已过期时，不用旧 token 继续轮询或重试。撤回完成后，或切换到另一微信账号时，在工作台登记新连接，更新 `bridge.json` 中该密钥的连接范围并重启 Workbench 与 Gateway。新连接仍须显式授权会话、映射发送者并启用。 [签名状态和发送许可](docs/04-接口文档.md#状态上报与入站) · [插件账号清理实现](https://github.com/Tencent/openclaw-weixin/blob/v2.4.10/src/auth/accounts.ts)
+
 #### 安装企微插件并配置机器人
 
 首装时在本机 Gateway 安装已验证的官方企微插件版本。本轮现场组合为 OpenClaw `2026.12.12`、企微插件 `2026.7.2` 和企微 Node SDK `1.0.7`。 [企微官方插件配置](https://github.com/WecomTeam/wecom-openclaw-plugin/blob/main/README.zh.md#手动安装)
