@@ -3,6 +3,7 @@ import { createRequestKey, listAll, requestJson, workspacePath } from './api.js'
 import { Icon } from './workbench.jsx'
 import { ConnectionGroupsPage } from './connection-groups.jsx'
 import { EnableConnectionDetails, WeComBindingDetails } from './connection-verification.jsx'
+import { GroupDisclosures } from './group-disclosures.jsx'
 
 const profiles = [
   { channel: 'wecom', label: '企业微信智能机器人', summary: '支持企业微信单聊，以及获准群内由成员主动 @ 的文本提交和会话查询。', trial: 'wecom-dm' },
@@ -258,6 +259,7 @@ export function ChannelsPage({
   const { list, path, refresh } = useConnectionRecords(workspace.id, describeError, true)
   const manage = workspace.permissions?.includes('connections:manage')
   const [section, setSection] = useState('connections')
+  const [pendingGroupDisclosures, setPendingGroupDisclosures] = useState(0)
   const [pending, setPending] = useState(null)
   const [busy, setBusy] = useState(false)
   const [revokeRetainLocalConfiguration, setRevokeRetainLocalConfiguration] = useState(false)
@@ -556,6 +558,8 @@ export function ChannelsPage({
   }
 
   const revokedConnections = list.items.filter(connection => connection.status === 'revoked')
+  const disclosureConnectionsRevision = list.items.filter(connection => connection.channel === 'wecom')
+    .map(connection => `${connection.id}:${connection.version}:${connection.authorizationVersion}`).join(',')
 
   if (groupConnectionId) {
     const connection = list.items.find(item => item.id === groupConnectionId) ?? null
@@ -618,8 +622,11 @@ export function ChannelsPage({
     </div>}
     <nav className="channel-section-nav" aria-label="连接管理视图">
       {sections.map(([key, label]) => <button key={key} type="button" className="channel-section-button"
-        ref={key === 'incidents' ? recordsTab : undefined} data-section={key} aria-pressed={key === section} onClick={() => setSection(key)}>
+        ref={key === 'incidents' ? recordsTab : undefined} data-section={key} aria-pressed={key === section}
+        aria-label={key === 'disclosures' && pendingGroupDisclosures ? `${label}，${pendingGroupDisclosures} 项待处理` : undefined}
+        onClick={() => setSection(key)}>
         {label}{key === 'incidents' && revokedConnections.length > 0 && <span className="channel-section-count">{revokedConnections.length}</span>}
+        {key === 'disclosures' && pendingGroupDisclosures > 0 && <span className="channel-section-count">{pendingGroupDisclosures}</span>}
       </button>)}
     </nav>
     <div className="channel-section-content">
@@ -723,11 +730,12 @@ export function ChannelsPage({
           <p className="small muted">重复投递与消息冲突样例继续在离线演示中查看。</p>
           <button type="button" className="button primary" onClick={() => onOpenDemo('channels', 'incidents')}>打开离线演示</button>
         </div>
-      </section> : <section className="panel stack">
-        <h2>群摘要审批</h2>
-        <p className="small muted">可在离线演示中检查按群与内容版本审批的流程。</p>
-        <div><button type="button" className="button primary" onClick={() => onOpenDemo('channels', 'disclosures')}>打开离线演示</button></div>
-      </section>}
+      </section> : null}
+      <div hidden={section !== 'disclosures'}>
+        <GroupDisclosures workspace={workspace} csrfToken={csrfToken} describeError={describeError}
+          active={section === 'disclosures'} connectionsRevision={disclosureConnectionsRevision}
+          onPendingCount={setPendingGroupDisclosures} onGoConnections={() => setSection('connections')} onFeedback={showFeedback} />
+      </div>
     </div>
     <dialog className="dialog" ref={dialog} aria-labelledby="connection-dialog-title"
       onClick={event => { if (event.target === event.currentTarget && !busyRef.current) setPending(null) }}

@@ -99,6 +99,12 @@ export function registerInboxRoutes(route) {
     querystring: itemListQuery,
   }, ({ items }, { user }, request) => items.list(user.id, request.params.workspaceId, request.query))
 
+  route('GET', `${workspace}/group-disclosures`, {
+    params: params('workspaceId'), querystring: pageQuery,
+  }, ({ disclosures }, { user }, request) => disclosures.listGroupDisclosures(
+    user.id, request.params.workspaceId, request.query,
+  ))
+
   route('GET', itemPath, { params: itemParams }, ({ items }, { user }, request) => {
     const { workspaceId, itemId } = request.params
     return items.get(user.id, workspaceId, itemId)

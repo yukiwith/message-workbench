@@ -236,6 +236,14 @@ function disclosurePath(workspaceId, itemId, conversationId) {
   return `/api/v1/workspaces/${workspaceId}/items/${itemId}/disclosures/${conversationId}`
 }
 
+function groupDisclosuresPath(workspaceId, query = '') {
+  return `/api/v1/workspaces/${workspaceId}/group-disclosures${query}`
+}
+
+function itemPath(workspaceId, itemId) {
+  return `/api/v1/workspaces/${workspaceId}/items/${itemId}`
+}
+
 async function configureConversation(fixture, connection, session, conversationId, flags) {
   const url = conversationPath(connection.workspaceId, connection.id, conversationId)
   const current = fixture.access.conversations.listConversations(
@@ -702,7 +710,7 @@ test('会话查询授权要求有效 query 与 reply capability', async t => {
   assert.equal(unverifiedReply.body.code, 'CAPABILITY_UNAVAILABLE')
 })
 
-test('正式渠道页按版本读取、校验并保存已登记企微群权限', {
+test('正式渠道页按版本保存企微群权限，并由仅有披露权限的成员审批和撤销群摘要', {
   timeout: 120_000,
   skip: process.env.MESSAGE_WORKBENCH_CHROME_E2E !== '1' || process.platform !== 'win32'
     ? '需在 Windows 启用隔离 Chrome 页面验收' : false,
@@ -715,12 +723,27 @@ test('正式渠道页按版本读取、校验并保存已登记企微群权限',
       { providerConversationId: 'group-web', displayName: '发布测试群', type: 'group' },
       { providerConversationId: 'direct-web', displayName: '发布成员私聊', type: 'direct' },
     ],
+    senderRefs: [{ providerSenderId: 'sender-web', displayName: '发布测试成员' }],
   })
+  const discloserId = fixture.createMember(owner.workspaceId, 'query-discloser', ['items:disclose'])
+  const discloserSession = await fixture.login('query-discloser')
+  fixture.createMember(owner.workspaceId, 'query-reader')
+  const readerSession = await fixture.login('query-reader')
   const group = registered.conversation('group-web')
   const readGroup = () => access.conversations.listConversations(owner.userId, owner.workspaceId, registered.id, {}).items
     .find(item => item.id === group.id)
   const readConnection = () => access.connections.list(owner.userId, owner.workspaceId, {}).items
     .find(item => item.id === registered.id)
+  const sharedItem = await fixture.addItem(owner.userId, owner.workspaceId, {
+    kind: 'todo', title: '发布跟进样例', action: '核对发布结果', dueAt: todayDue, visibility: 'workspace',
+  })
+  const privateItem = await fixture.addItem(owner.userId, owner.workspaceId, {
+    kind: 'todo', title: '仅所有者可见事项', action: '不应出现在群摘要审批列表', dueAt: todayDue,
+  })
+  const outsideWorkspace = await fixture.createWorkspace('摘要审批范围外工作区')
+  const outsideItem = await fixture.addItem(owner.userId, outsideWorkspace.id, {
+    kind: 'todo', title: '其他工作区事项', action: '不得读取', dueAt: todayDue, visibility: 'workspace',
+  })
   const files = await buildLocalWeb()
   const reservation = createServer()
   await new Promise((resolve, reject) => reservation.once('error', reject).listen(0, LOOPBACK, resolve))
@@ -759,6 +782,13 @@ test('正式渠道页按版本读取、校验并保存已登记企微群权限',
       }
     }, { '#login-username': 'query-owner', '#login-password': password })
     await click('[data-testid="login-submit"]')
+    await waitFor('管理员工作区选择器已出现', () => Boolean(document.querySelector('#workspace-picker')))
+    await evaluate(workspaceId => {
+      const picker = document.querySelector('#workspace-picker')
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(picker, workspaceId)
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    }, owner.workspaceId)
+    await waitFor('管理员切换到企微测试工作区', workspaceId => document.querySelector('#workspace-picker')?.value === workspaceId, owner.workspaceId)
     await click('#navigation [data-page="channels"]')
     await click('.channel-card[data-channel="wecom"] .groups-link')
     await waitFor('群聊列表已读取已登记测试群', () => document.querySelector('.groups-table tbody')?.innerText.includes('发布测试群'))
@@ -804,6 +834,56 @@ test('正式渠道页按版本读取、校验并保存已登记企微群权限',
     assert.equal(readGroup().allowQuery, true)
     assert.equal(readConnection().version, beforeSave.version + 1)
 
+    const sender = registered.sender('sender-web')
+    const senderGrant = await fixture.request(
+      await fixture.login('query-owner'),
+      'PUT',
+      `/api/v1/workspaces/${owner.workspaceId}/connections/${registered.id}/senders/${sender.sender_ref}`,
+      { expectedVersion: sender.version, memberUserId: discloserId },
+    )
+    assert.equal(senderGrant.status, 200, senderGrant.text)
+
+    const disclosuresPath = groupDisclosuresPath(owner.workspaceId, '?limit=20')
+    const discloserWorkspace = await fixture.request(
+      discloserSession, 'GET', `/api/v1/workspaces/${owner.workspaceId}`,
+    )
+    assert.equal(discloserWorkspace.status, 200, discloserWorkspace.text)
+    assert.deepEqual(discloserWorkspace.body.permissions, ['items:disclose'])
+    const beforeApproval = await fixture.request(discloserSession, 'GET', disclosuresPath)
+    assert.equal(beforeApproval.status, 200, beforeApproval.text)
+    assert.equal(beforeApproval.body.groups.length, 1)
+    assert.deepEqual(beforeApproval.body.groups[0], {
+      id: group.id,
+      label: '发布测试群',
+      connectionStatus: 'enabled',
+      canApprove: true,
+    })
+    assert.deepEqual(beforeApproval.body.items.map(item => item.id), [sharedItem.id])
+    assert.equal(beforeApproval.body.items[0].contentVersion, sharedItem.contentVersion)
+    assert.deepEqual(beforeApproval.body.items[0].disclosures, [])
+
+    const noDisclosurePermission = await fixture.request(readerSession, 'GET', disclosuresPath)
+    assert.equal(noDisclosurePermission.status, 403, noDisclosurePermission.text)
+    const privateItemRead = await fixture.request(discloserSession, 'GET', itemPath(owner.workspaceId, privateItem.id))
+    assert.equal(privateItemRead.status, 404, privateItemRead.text)
+    const outsideItemRead = await fixture.request(discloserSession, 'GET', itemPath(outsideWorkspace.id, outsideItem.id))
+    assert.equal(outsideItemRead.status, 404, outsideItemRead.text)
+    const outsideWorkspaceRead = await fixture.request(discloserSession, 'GET', groupDisclosuresPath(outsideWorkspace.id))
+    assert.equal(outsideWorkspaceRead.status, 404, outsideWorkspaceRead.text)
+
+    const currentAuthorization = fixture.db.prepare('SELECT authorization_version FROM connections WHERE id = ?')
+      .get(registered.id).authorization_version
+    const groupEvent = conversationEvent(registered, {
+      authorizationVersion: currentAuthorization,
+      providerConversationId: 'group-web',
+      providerSenderId: 'sender-web',
+      conversationType: 'group',
+      mentionsBot: true,
+    })
+    const pendingQuery = access.conversationQueries.resolve(groupEvent)
+    assert.match(pendingQuery.text, /当前没有可查询的安排/u)
+    assert.doesNotMatch(pendingQuery.text, /发布跟进样例|核对发布结果/u)
+
     await connection.command('Page.reload')
     await waitFor('刷新后从正式群聊路由读回三项权限', () =>
       document.querySelectorAll('.groups-table .group-permission .chip[data-tone="green"]').length === 3)
@@ -814,6 +894,124 @@ test('正式渠道页按版本读取、校验并保存已登记企微群权限',
     await click('.menu-toggle')
     await click('.sidebar .mobile-logout')
     await waitFor('管理员退出后回到登录页', () => Boolean(document.querySelector('#login-username')))
+    await connection.command('Emulation.setDeviceMetricsOverride', { width: 1365, height: 900, deviceScaleFactor: 1, mobile: false })
+
+    await evaluate(credentials => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      for (const [selector, value] of Object.entries(credentials)) {
+        const input = document.querySelector(selector)
+        setValue.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }, { '#login-username': 'query-discloser', '#login-password': password })
+    await click('[data-testid="login-submit"]')
+    await waitFor('仅有 items:disclose 的成员进入工作台', () => Boolean(document.querySelector('#navigation [data-page="channels"]')))
+    await click('#navigation [data-page="channels"]')
+    await click('[data-section="disclosures"]')
+    await waitFor('待办数量显示为一项', () => {
+      const tab = document.querySelector('[data-section="disclosures"]')
+      return tab?.getAttribute('aria-label')?.startsWith('群摘要审批，1 项待处理') === true
+    })
+    await waitFor('真实页面显示唯一可读的发布跟进事项', () => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes('发布跟进样例'))
+      return Boolean(form?.innerText.includes('本群可见摘要') && form.innerText.includes('审批本群摘要'))
+    })
+    assert.equal(await evaluate(() => document.querySelector('[data-form="group-disclosure"]')?.innerText.includes('仅所有者可见事项')), false)
+    assert.equal(await evaluate(() => document.querySelector('[data-form="group-disclosure"]')?.innerText.includes('其他工作区事项')), false)
+
+    const disclosureWrites = []
+    connection.on('Network.requestWillBeSent', ({ request }) => {
+      if (request.method === 'PUT'
+          && new URL(request.url).pathname === disclosurePath(owner.workspaceId, sharedItem.id, group.id)) {
+        disclosureWrites.push(JSON.parse(request.postData))
+      }
+    })
+    const summaryBounds = await evaluate(title => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes(title))
+      const input = form?.querySelector('textarea[name="summary"]')
+      if (!input) return null
+      const bounds = input.getBoundingClientRect()
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+    }, '发布跟进样例')
+    assert.ok(summaryBounds, '本群摘要输入框存在')
+    await connection.command('Input.dispatchMouseEvent', {
+      type: 'mousePressed', x: summaryBounds.x, y: summaryBounds.y, button: 'left', clickCount: 1,
+    })
+    await connection.command('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x: summaryBounds.x, y: summaryBounds.y, button: 'left', clickCount: 1,
+    })
+    await connection.command('Input.dispatchKeyEvent', {
+      type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2,
+    })
+    await connection.command('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2,
+    })
+    await connection.command('Input.insertText', { text: '发布完成后回报验证结果' })
+    await waitFor('本群摘要输入框已就绪', () => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes('发布跟进样例'))
+      return form?.querySelector('textarea[name="summary"]')?.value === '发布完成后回报验证结果'
+    })
+    await evaluate(title => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes(title))
+      const button = [...(form?.querySelectorAll('button') ?? [])]
+        .find(node => node.innerText.trim() === '审批本群摘要')
+      button?.click()
+      return Boolean(button)
+    }, '发布跟进样例')
+    await waitFor('当前版本审批状态回显', () => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes('发布跟进样例'))
+      return form?.innerText.includes('当前版本已审批') === true
+        && form.innerText.includes('更新本群审批') && form.innerText.includes('撤销本群审批')
+    })
+    assert.deepEqual(disclosureWrites, [{
+      state: 'approved', expectedVersion: null, contentVersion: sharedItem.contentVersion,
+      summary: '发布完成后回报验证结果',
+    }])
+
+    const approvedRead = await fixture.request(discloserSession, 'GET', disclosuresPath)
+    assert.equal(approvedRead.status, 200, approvedRead.text)
+    assert.deepEqual(approvedRead.body.items[0].disclosures, [{
+      conversationId: group.id,
+      state: 'approved',
+      contentVersion: sharedItem.contentVersion,
+      summary: '发布完成后回报验证结果',
+      approvedBy: discloserId,
+      updatedAt: new Date(now).toISOString(),
+      version: 1,
+    }])
+    const approvedQuery = access.conversationQueries.resolve(groupEvent)
+    assert.equal(approvedQuery.text, '发布完成后回报验证结果')
+    assert.doesNotMatch(approvedQuery.text, /发布跟进样例|核对发布结果|仅所有者可见事项/u)
+
+    await evaluate(title => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes(title))
+      const button = [...(form?.querySelectorAll('button') ?? [])]
+        .find(node => node.innerText.trim() === '撤销本群审批')
+      button?.click()
+      return Boolean(button)
+    }, '发布跟进样例')
+    await waitFor('撤销后页面不再显示当前版本已审批', () => {
+      const form = [...document.querySelectorAll('[data-form="group-disclosure"]')]
+        .find(node => node.innerText.includes('发布跟进样例'))
+      return Boolean(form) && !form.innerText.includes('当前版本已审批')
+        && form.innerText.includes('审批本群摘要')
+    })
+    const revokedRead = await fixture.request(discloserSession, 'GET', disclosuresPath)
+    assert.equal(revokedRead.status, 200, revokedRead.text)
+    assert.equal(revokedRead.body.items[0].disclosures[0].state, 'revoked')
+    assert.equal(revokedRead.body.items[0].disclosures[0].version, 2)
+    assert.equal(access.conversationQueries.resolve(groupEvent).text, pendingQuery.text)
+    assert.deepEqual(disclosureWrites, [
+      { state: 'approved', expectedVersion: null, contentVersion: sharedItem.contentVersion,
+        summary: '发布完成后回报验证结果' },
+      { state: 'revoked', expectedVersion: 1 },
+    ])
   } finally {
     try { await browser?.close() } finally { await app.close() }
   }

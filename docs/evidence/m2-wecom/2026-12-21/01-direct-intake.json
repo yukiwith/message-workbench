@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-21",
+  "timeZone": "Asia/Shanghai",
+  "channel": "wecom",
+  "conversationType": "direct",
+  "sample": "【M2-WECOM 私聊】发布跟进：请陈工在 2026-12-21 18:00 前重跑预发布构建，并核对构建结果。",
+  "messageIdSuffix": "b5d32d53",
+  "receivedAt": "2026-12-21T10:01:26.837+08:00",
+  "occurredAt": null,
+  "disposition": "stored",
+  "processingStateAtIntake": "review_required",
+  "replyPurpose": "ack",
+  "platformReplyState": "accepted",
+  "platformReplyAt": "2026-12-21T10:01:27.391+08:00",
+  "sendAttempts": 1,
+  "clientReceipt": {
+    "confirmedBy": "企微测试操作者",
+    "evidence": "验收任务会话确认已发私聊样例，并在企微收到机器人入箱回执。"
+  }
+}
