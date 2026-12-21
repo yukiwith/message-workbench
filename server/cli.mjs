@@ -6,6 +6,8 @@ import {
   createLocalAccount, normalizeAccountUsername, resetLocalAccountPassword,
 } from './local/accounts.mjs'
 import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
+import { readDatabaseStatus } from './storage/database-status.mjs'
+import { importM0, M0ImportInputError } from './storage/m0-import.mjs'
 import { openSQLite } from './storage/sqlite.mjs'
 import { instanceNeedsSetup } from './storage/initialize.mjs'
 
@@ -14,6 +16,8 @@ const usage = [
   '  npm run workbench -- user add --username <name>',
   '  npm run workbench -- user reset-password --user <id>',
   '  npm run workbench -- user reset-password --username <name>',
+  '  npm run workbench -- db status',
+  '  npm run workbench -- db import-m0 --source <sqlite-file> --mapping <json-file> [--apply]',
 ].join('\n')
 
 class CliError extends Error {
@@ -30,8 +34,34 @@ function optionValue(args, option) {
   return args[1]
 }
 
+function parseDatabaseCommand([action, ...args]) {
+  if (action === 'status' && args.length === 0) return { action: 'db-status' }
+  if (action !== 'import-m0') throw new CliError(usage)
+
+  const options = new Map()
+  for (let index = 0; index < args.length; index++) {
+    const option = args[index]
+    if (options.has(option)) throw new CliError(usage)
+    if (option === '--apply') {
+      options.set(option, true)
+      continue
+    }
+    if (!['--source', '--mapping'].includes(option)) throw new CliError(usage)
+    options.set(option, optionValue(args.slice(index, index + 2), option))
+    index++
+  }
+  if (!options.has('--source') || !options.has('--mapping')) throw new CliError(usage)
+  return {
+    action: 'db-import-m0',
+    sourcePath: options.get('--source'),
+    mappingPath: options.get('--mapping'),
+    apply: options.has('--apply'),
+  }
+}
+
 function parseCommand(args) {
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return { help: true }
+  if (args[0] === 'db') return parseDatabaseCommand(args.slice(1))
   if (args[0] !== 'user') throw new CliError(usage)
 
   if (args[1] === 'add') {
@@ -131,20 +161,26 @@ async function main(args = process.argv.slice(2)) {
       console.log(usage)
       return
     }
-    await runAccountCommand(command, controller.signal)
+    if (command.action === 'db-status') {
+      const status = await readDatabaseStatus(localDataDir())
+      console.log(JSON.stringify(status, null, 2))
+      if (status.migrationStatus === 'incompatible') process.exitCode = 4
+    } else if (command.action === 'db-import-m0') {
+      const result = await importM0(localDataDir(), command, controller.signal)
+      console.log(JSON.stringify(result, null, 2))
+    } else {
+      await runAccountCommand(command, controller.signal)
+    }
   } catch (error) {
     if (error.name === 'AbortError') {
       console.error('操作已取消。')
       process.exitCode = 130
     } else {
-      console.error(error.message ?? '本机账号维护失败。')
-      process.exitCode = error instanceof CliError || error instanceof SetupInputError
-        ? error.exitCode ?? 2
-        : error instanceof StartupError
-          ? error.exitCode
-          : error instanceof MaintenanceError
-            ? 4
-            : 3
+      console.error(error.message ?? '本机维护命令失败。')
+      if (error instanceof CliError || error instanceof StartupError) process.exitCode = error.exitCode
+      else if (error instanceof SetupInputError || error instanceof M0ImportInputError) process.exitCode = 2
+      else if (error instanceof MaintenanceError) process.exitCode = 4
+      else process.exitCode = 3
     }
   } finally {
     removeSignalHandlers()

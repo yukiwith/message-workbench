@@ -538,5 +538,6 @@ test('v7 既有实例升级只把本机凭据管理权授予原初始化管理�
     .can_configure_local_wecom, 1)
   assert.equal(db.prepare('SELECT can_configure_local_wecom FROM users WHERE id = ?').get(ordinary.userId)
     .can_configure_local_wecom, 0)
-  assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version, 8)
+  assert.equal(db.prepare('SELECT max(version) AS version FROM schema_migrations').get().version,
+    schemaMigrations.at(-1).version)
 })

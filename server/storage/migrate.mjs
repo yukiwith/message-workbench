@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync } from 'node:fs'
-import { join } from 'node:path'
+import { createReadStream } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { inWriteTransaction } from './sqlite.mjs'
 
@@ -45,15 +46,26 @@ export const schemaMigrations = Object.freeze([
     name: 'local-wecom-configuration',
     sql: readFileSync(new URL('./migrations/008-local-wecom-configuration.sql', import.meta.url), 'utf8'),
   }),
+  Object.freeze({
+    version: 9,
+    name: 'm0-import-sources',
+    sql: readFileSync(new URL('./migrations/009-m0-import-sources.sql', import.meta.url), 'utf8'),
+  }),
 ])
 
 export class MaintenanceError extends Error {}
 
-function assertIntegrity(db) {
+export function assertIntegrity(db) {
   if (db.prepare('PRAGMA integrity_check(1)').get().integrity_check !== 'ok'
       || db.prepare('PRAGMA foreign_key_check').get()) {
     throw new MaintenanceError('SQLite 完整性或外键校验失败。')
   }
+}
+
+export async function sha256File(path) {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return hash.digest('hex')
 }
 
 function appliedMigrations(db) {
@@ -67,11 +79,52 @@ function appliedMigrations(db) {
   throw new MaintenanceError('无法识别数据库版本。请保留原库并使用独立的数据目录启动。')
 }
 
-async function snapshotBeforeUpgrade(db, backupsDir, version) {
-  mkdirSync(backupsDir, { recursive: true })
-  const directory = mkdtempSync(join(backupsDir, `schema-v${version}-`))
-  const pending = join(directory, 'workbench.sqlite.partial')
-  const destination = join(directory, 'workbench.sqlite')
+function migrationPlan(migrations) {
+  return migrations.map(({ version, name, sql, verify }, index) => {
+    if (version !== index + 1) throw new MaintenanceError('数据库迁移版本必须从 1 开始连续编号。')
+    const canonicalSql = sql.replaceAll('\r\n', '\n')
+    const checksum = createHash('sha256').update(canonicalSql).digest('hex')
+    return { version, name, sql: canonicalSql, verify, checksum }
+  })
+}
+
+function inspectMigrationPlan(db, plan) {
+  const applied = appliedMigrations(db)
+  for (const [index, record] of applied.entries()) {
+    const step = plan[index]
+    if (!step || step.version !== record.version || step.name !== record.name || step.checksum !== record.checksum) {
+      throw new MaintenanceError(`数据库迁移版本或校验值不匹配（v${record.version}）。`)
+    }
+  }
+
+  const schemaVersion = applied.at(-1)?.version ?? 0
+  const pendingVersions = plan.slice(applied.length).map(({ version }) => version)
+  const migrationStatus = applied.length === 0
+    ? 'uninitialized'
+    : pendingVersions.length > 0
+      ? 'pending'
+      : 'current'
+  return {
+    schemaVersion,
+    supportedSchemaVersion: plan.length,
+    migrationStatus,
+    pendingVersions,
+  }
+}
+
+export function inspectMigrations(db, migrations = schemaMigrations) {
+  return inspectMigrationPlan(db, migrationPlan(migrations))
+}
+
+export async function copyDatabaseSnapshot(db, destination) {
+  const parent = dirname(destination)
+  if (!existsSync(parent) || !statSync(parent).isDirectory()) {
+    throw new MaintenanceError('数据库快照目标目录不存在。')
+  }
+  if (existsSync(destination)) throw new MaintenanceError('数据库快照目标文件已存在。')
+
+  const pending = `${destination}.partial`
+  if (existsSync(pending)) throw new MaintenanceError('数据库快照临时文件已存在。')
   await backup(db, pending)
   const snapshot = new DatabaseSync(pending, { readOnly: true })
   try {
@@ -83,28 +136,22 @@ async function snapshotBeforeUpgrade(db, backupsDir, version) {
   return destination
 }
 
+async function snapshotBeforeUpgrade(db, backupsDir, version) {
+  mkdirSync(backupsDir, { recursive: true })
+  const directory = mkdtempSync(join(backupsDir, `schema-v${version}-`))
+  return copyDatabaseSnapshot(db, join(directory, 'workbench.sqlite'))
+}
+
 // Call while holding the instance's writer lock and before opening business routes.
 export async function migrateDatabase(db, { backupsDir, migrations = schemaMigrations }) {
   let snapshotPath
   let pendingVersion
   try {
-    const plan = migrations.map(({ version, name, sql, verify }, index) => {
-      if (version !== index + 1) throw new MaintenanceError('数据库迁移版本必须从 1 开始连续编号。')
-      const canonicalSql = sql.replaceAll('\r\n', '\n')
-      const checksum = createHash('sha256').update(canonicalSql).digest('hex')
-      return { version, name, sql: canonicalSql, verify, checksum }
-    })
-    const applied = appliedMigrations(db)
-    for (const [index, record] of applied.entries()) {
-      const step = plan[index]
-      if (!step || step.version !== record.version || step.name !== record.name || step.checksum !== record.checksum) {
-        throw new MaintenanceError(`数据库迁移版本或校验值不匹配（v${record.version}）。`)
-      }
-    }
-
-    const pending = plan.slice(applied.length)
-    if (applied.length > 0 && pending.length > 0) {
-      snapshotPath = await snapshotBeforeUpgrade(db, backupsDir, applied.at(-1).version)
+    const plan = migrationPlan(migrations)
+    const status = inspectMigrationPlan(db, plan)
+    const pending = plan.slice(status.schemaVersion)
+    if (status.schemaVersion > 0 && pending.length > 0) {
+      snapshotPath = await snapshotBeforeUpgrade(db, backupsDir, status.schemaVersion)
     }
 
     if (db.prepare('PRAGMA journal_mode = WAL').get().journal_mode !== 'wal') {

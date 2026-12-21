@@ -27,3 +27,14 @@ export function isSQLiteBusy(error) {
   const primaryCode = error.errcode & 0xff
   return error.code === 'ERR_SQLITE_ERROR' && (primaryCode === 5 || primaryCode === 6)
 }
+
+const storageFileErrors = new Set([
+  'EACCES', 'EBUSY', 'EEXIST', 'EIO', 'EISDIR', 'EMFILE', 'ENFILE', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'EPERM', 'EROFS',
+])
+
+export function isStorageEnvironmentError(error) {
+  if (storageFileErrors.has(error.code)) return true
+  if (error.errcode === undefined) return false
+  // SQLite READONLY, IOERR, FULL and CANTOPEN.
+  return isSQLiteBusy(error) || [8, 10, 13, 14].includes(error.errcode & 0xff)
+}

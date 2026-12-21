@@ -268,6 +268,36 @@ openclaw plugins install '@wecom/wecom-openclaw-plugin@2026.7.2'
 
 SQLite 使用 WAL、外键、`synchronous=FULL` 及 1 秒写入等待。迁移版本与 SHA-256 校验值记录在 `schema_migrations`。已有版本需要升级时，启动会先在数据目录的 `backups` 中保留一致性快照，再逐版本提交。发现不兼容版本或迁移失败时，启动终止并在终端显示原因。
 
+### P5-06 数据状态与 M0 导入
+
+M0 导入接受由 `openWorkbench({ databasePath })` 保存的旧版 SQLite 文件，其中 `raw_messages` 保存原文，`extractions` 保存已有整理结果。先用本机独立数据目录运行 `npm start`，完成 v9 初始化或升级。状态检查和默认预演可在工作台运行时执行。导入获准使用的真实数据时，源库、目标数据目录和系统临时目录均放在已解锁的加密卷。
+
+```powershell
+$env:MESSAGE_WORKBENCH_DATA_DIR = Join-Path $env:LOCALAPPDATA 'MessageWorkbench-Sandbox'
+npm start
+```
+
+准备映射 JSON 时，逐条核实旧工作区、渠道、连接和发送者，并映射到同一目标工作区内、渠道一致且已停用的连接，以及该工作区中的活跃成员。 [接口文档及映射示例](docs/04-接口文档.md#8-本机启动与数据维护)
+
+```powershell
+$m0Source = Read-Host '受控目录中的 M0 SQLite 文件路径'
+$m0Mapping = Read-Host '映射 JSON 文件路径'
+npm run workbench -- db status
+npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping
+```
+
+预演输出预计新增数 `insertedCount`、重复数 `duplicateCount` 及跳过清单 `skipped`。重复记录中需要为既有消息补记旧来源键的数量由 `linkedCount` 给出。每个跳过项包括旧记录引用 `m0:<raw_messages.id>` 和原因代码 `MAPPING_MISSING` 或 `SOURCE_CONFLICT`。同键冲突保留目标首条。核对预演结果后再应用。
+
+确认映射和预演结果后，保持同一 `MESSAGE_WORKBENCH_DATA_DIR`，确保工作台已停止，再应用导入。
+
+```powershell
+npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping --apply
+```
+
+应用需要新增原文或记录旧来源键时，命令会先在数据目录的 `backups/m0-import-v9-*` 保存目标快照和带 SHA-256 摘要的只读源副本。成功结果通过 `snapshotPath` 和 `sourceSnapshotPath` 返回快照位置。
+
+导入后，映射成员可在自己的待复核列表核对原文及旧整理草案。来源键和原发送时间保留，旧版缺失的入箱时间以本次导入时间记录。
+
 ```powershell
 npm test
 npm run demo

@@ -43,6 +43,41 @@ function snippet(text) {
   return [...text].slice(0, 120).join('')
 }
 
+export function createMessageSourceWriter(db, recordHistory = createHistoryWriter(db)) {
+  const insertRaw = db.prepare(`
+    INSERT INTO raw_messages (
+      workspace_id, channel_id, connection_id, conversation_id, external_message_id,
+      sender_id, occurred_at, original_text, received_at, attachment_state
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (workspace_id, channel_id, connection_id, conversation_id, external_message_id) DO NOTHING
+  `)
+  const insertMessage = db.prepare(`
+    INSERT INTO messages (
+      id, workspace_id, raw_id, owner_user_id, parse_time_zone,
+      visibility, processing_state, review_reason, version
+    ) VALUES (?, ?, ?, ?, ?, 'private', 'review_required', ?, 1)
+  `)
+
+  return function writeMessageSource({
+    workspaceId, userId, channel, connectionId, conversationId, sourceMessageId, senderId,
+    occurredAt, text, attachmentState = 'none', timeZone, timestamp,
+  }, reviewReason = missingRelativeDateAnchor(text, occurredAt) ? 'AMBIGUOUS_TIME' : 'MODEL_DISABLED') {
+    if (!db.isTransaction) throw new Error('原文、收件箱和历史须在同一事务写入。')
+    if (!Number.isSafeInteger(timestamp)) throw new RangeError('收件时间无效')
+
+    const raw = insertRaw.run(workspaceId, channel, connectionId, conversationId, sourceMessageId,
+      senderId, occurredAt, text, timestamp, attachmentState)
+    if (raw.changes !== 1) return null
+
+    const messageId = randomUUID()
+    const rawId = raw.lastInsertRowid
+    insertMessage.run(messageId, workspaceId, rawId, userId, timeZone, reviewReason)
+    recordHistory({ workspaceId, messageId, userId: channel === 'web' ? userId : null,
+      action: 'message.received', version: 1, at: timestamp })
+    return { messageId, rawId }
+  }
+}
+
 export function createMessageService(db, { requireMember, paginate, now = Date.now } = {}) {
   if (typeof requireMember !== 'function' || typeof paginate !== 'function') {
     throw new TypeError('消息服务需要成员鉴权和游标分页函数。')
@@ -79,19 +114,6 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
     FROM messages m JOIN raw_messages r ON r.workspace_id = m.workspace_id AND r.id = m.raw_id
     WHERE m.workspace_id = ? AND m.owner_user_id = ? AND r.received_at > ?
   `)
-  const insertRaw = db.prepare(`
-    INSERT INTO raw_messages (
-      workspace_id, channel_id, connection_id, conversation_id, external_message_id,
-      sender_id, occurred_at, original_text, received_at, attachment_state
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (workspace_id, channel_id, connection_id, conversation_id, external_message_id) DO NOTHING
-  `)
-  const insertMessage = db.prepare(`
-    INSERT INTO messages (
-      id, workspace_id, raw_id, owner_user_id, parse_time_zone,
-      visibility, processing_state, review_reason, version
-    ) VALUES (?, ?, ?, ?, ?, 'private', 'review_required', ?, 1)
-  `)
   const insertReceipt = db.prepare(`
     INSERT INTO ingress_receipts (workspace_id, owner_user_id, submission_id, request_hash, message_id)
     VALUES (?, ?, ?, ?, ?)
@@ -121,6 +143,7 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
   `)
   const listHistory = createHistoryReader(db, paginate)
   const writeHistory = createHistoryWriter(db, { now })
+  const writeMessageSource = createMessageSourceWriter(db, writeHistory)
 
   function requireVisible(userId, workspaceId, messageId, { permission, ownerOnly = false } = {}) {
     requireMember(userId, workspaceId)
@@ -194,8 +217,8 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
     return writeHistory({ ...entry, at: entry.at ?? now() })
   }
 
-  function saveSource({ workspaceId, userId, channel, connectionId, conversationId, sourceMessageId, senderId,
-    occurredAt, text, attachmentState = 'none', timeZone, timestamp }) {
+  function saveSource(source) {
+    const { workspaceId, userId, timestamp } = source
     if (!Number.isSafeInteger(timestamp)) throw new RangeError('收件时间无效')
     const recent = countRecent.get(workspaceId, userId, timestamp - rateWindowMs)
     if (recent.count >= messagesPerMinute) {
@@ -203,16 +226,7 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
       throw new ApiError(429, 'RATE_LIMITED', '提交过于频繁，请稍后重试。', { retryAfter, retryable: true })
     }
 
-    const raw = insertRaw.run(workspaceId, channel, connectionId, conversationId, sourceMessageId, senderId,
-      occurredAt, text, timestamp, attachmentState)
-    if (raw.changes !== 1) return null
-
-    const messageId = randomUUID()
-    const reason = missingRelativeDateAnchor(text, occurredAt) ? 'AMBIGUOUS_TIME' : 'MODEL_DISABLED'
-    insertMessage.run(messageId, workspaceId, Number(raw.lastInsertRowid), userId, timeZone, reason)
-    recordHistory({ workspaceId, messageId, userId: channel === 'web' ? userId : null,
-      action: 'message.received', version: 1, at: timestamp })
-    return messageId
+    return writeMessageSource(source)?.messageId ?? null
   }
 
   return {
