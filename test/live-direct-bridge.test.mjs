@@ -136,10 +136,11 @@ test('temporary live WeCom accepts only its authorized current private callback 
   assert.equal(calls.filter(call => call.path?.endsWith('/events')).length, 1)
 })
 
-test('undated source cannot enter the standard WeCom path', async t => {
-  const { bridge, calls, message } = fixture(t)
+test('undated and future sources cannot enter the standard WeCom path', async t => {
+  const { bridge, calls, instant, message } = fixture(t)
   await bridge.onOnline()
   await bridge.onMessage(message)
+  await bridge.onMessage({ ...message, occurredAt: instant + 1 })
   assert.deepEqual(calls[1].body.capabilities, {})
   assert.equal(calls.filter(call => call.path?.endsWith('/events')).length, 0)
 })
@@ -524,6 +525,26 @@ test('personal WeChat refreshes authorization for the first new message without 
     ['fresh', 6, serverState.intakeAuthorizedAt],
   ])
   assert.equal(calls.filter(call => call.path?.endsWith('/receipt') && call.body.outcome === 'accepted').length, 1)
+})
+
+test('personal WeChat keeps the platform timestamp with bounded clock skew inside the current authorization', async t => {
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t, {
+    channel: 'wechat', initialStatus: 'enabled',
+  })
+  await bridge.onOnline()
+  clock.value = instant + 100
+  Object.assign(serverState, { authorizationVersion: 6, intakeAuthorizedAt: new Date(clock.value).toISOString() })
+  await bridge.onMessage(message({ providerMessageId: 'may-precede-enable', occurredAt: clock.value + 4_200 }))
+
+  await bridge.onMessage(message({ providerMessageId: 'outside-clock-skew', occurredAt: clock.value + 5_001 }))
+  const occurredAt = clock.value + 5_000
+  await bridge.onMessage(message({ providerMessageId: 'within-clock-skew', occurredAt }))
+
+  assert.deepEqual(events.map(event => [event.providerMessageId, event.authorizationVersion, event.occurredAt,
+    event.replyContextExpiresAt]), [
+    ['within-clock-skew', 6, new Date(occurredAt).toISOString(), new Date(clock.value + 10_000).toISOString()],
+  ])
+  assert.equal(calls.filter(call => call.method === 'provider_reply').length, 1)
 })
 
 test('a transient ingress failure prevents cursor advancement, while a reply failure follows persisted intake', async t => {

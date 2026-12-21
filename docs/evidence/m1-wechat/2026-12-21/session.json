@@ -1,0 +1,342 @@
+{
+  "case": "M1-WECHAT",
+  "date": "2026-12-21",
+  "displayTimeZone": "Asia/Shanghai",
+  "build": {
+    "baseline": "5296c7c",
+    "livePatch": "server/bridge/live-direct.mjs",
+    "openClaw": "2026.12.12 (7ee53db)",
+    "wechatPlugin": "2.4.10",
+    "sqliteSchema": 8
+  },
+  "scope": "真实微信账号及获准本人私聊合成文本",
+  "connection": "…35ff75",
+  "binding": {
+    "checkedAt": "2026-12-21T06:18:17.590Z",
+    "connection": "…35ff75",
+    "matchedSingleExistingProviderAccount": true,
+    "officialPluginRunningBefore": true,
+    "officialPluginRunningAfter": false,
+    "configuredAfter": true,
+    "qrUI": "扫码后进入既有微信 ClawBot 本人私聊",
+    "qrPluginResult": "关联已存在",
+    "mobileAttachment": "01-phone-binding.png",
+    "newCredentialsIssued": false
+  },
+  "clockInvestigation": {
+    "initialAPersisted": false,
+    "diagnostics": [
+      {
+        "providerOccurredAt": "2026-12-21T06:23:29.434Z",
+        "bridgeObservedAt": "2026-12-21T06:23:25.248Z",
+        "clockLeadMs": 4186,
+        "expectedSender": true,
+        "validDirectText": true,
+        "offeredReplyContext": true
+      },
+      {
+        "providerOccurredAt": "2026-12-21T06:23:52.851Z",
+        "bridgeObservedAt": "2026-12-21T06:23:48.621Z",
+        "clockLeadMs": 4230,
+        "expectedSender": true,
+        "validDirectText": true,
+        "offeredReplyContext": true
+      }
+    ],
+    "acceptedPositiveSkewMs": 5000
+  },
+  "endToEnd": {
+    "originalAndPlatformReceipts": [
+      {
+        "marker": "M1-WECHAT 141340 B",
+        "occurredAt": "2026-12-21T06:26:43.088Z",
+        "receivedAt": "2026-12-21T06:26:38.880Z",
+        "workbenchOriginalPresent": 1,
+        "disposition": "stored",
+        "state": "accepted",
+        "attempts": 1,
+        "contextExpiry": "2026-12-21T06:26:48.865Z",
+        "attemptState": "accepted",
+        "issuedAt": "2026-12-21T06:26:38.890Z",
+        "receiptObservedAt": "2026-12-21T06:26:39.225Z",
+        "outcome": "accepted",
+        "reasonCode": null,
+        "sourceEvidenceTag": "45a52bb77a",
+        "externalIdPreservedAsText": true,
+        "clockLeadMs": 4208
+      },
+      {
+        "marker": "M1-WECHAT 141340 B",
+        "occurredAt": "2026-12-21T06:27:26.874Z",
+        "receivedAt": "2026-12-21T06:27:22.727Z",
+        "workbenchOriginalPresent": 1,
+        "disposition": "stored",
+        "state": "accepted",
+        "attempts": 1,
+        "contextExpiry": "2026-12-21T06:27:32.717Z",
+        "attemptState": "accepted",
+        "issuedAt": "2026-12-21T06:27:22.736Z",
+        "receiptObservedAt": "2026-12-21T06:27:23.050Z",
+        "outcome": "accepted",
+        "reasonCode": null,
+        "sourceEvidenceTag": "6a250c23e7",
+        "externalIdPreservedAsText": true,
+        "clockLeadMs": 4147
+      },
+      {
+        "marker": "M1-WECHAT 141340 RESTART",
+        "occurredAt": "2026-12-21T06:41:34.702Z",
+        "receivedAt": "2026-12-21T06:41:30.575Z",
+        "workbenchOriginalPresent": 1,
+        "disposition": "stored",
+        "state": "accepted",
+        "attempts": 1,
+        "contextExpiry": "2026-12-21T06:41:40.556Z",
+        "attemptState": "accepted",
+        "issuedAt": "2026-12-21T06:41:30.588Z",
+        "receiptObservedAt": "2026-12-21T06:41:30.943Z",
+        "outcome": "accepted",
+        "reasonCode": null,
+        "sourceEvidenceTag": "67f33bafa0",
+        "externalIdPreservedAsText": true,
+        "clockLeadMs": 4127
+      }
+    ],
+    "phoneConfirmedBothB": "05-phone-confirmed.png",
+    "phoneConfirmedRestartInAcceptanceConversation": true
+  },
+  "replays": {
+    "sameEpoch": {
+      "scope": "M1-WECHAT",
+      "phase": "enabled",
+      "sampleOrdinal": 1,
+      "sampleMatched": true,
+      "connectionStatus": "enabled",
+      "replay": {
+        "httpStatus": 200,
+        "duplicate": true
+      },
+      "conflict": {
+        "httpStatus": 409,
+        "incidentRecorded": true
+      },
+      "unverifiedConversation": {
+        "httpStatus": 422,
+        "storedOriginals": 0
+      },
+      "afterReplyContextExpired": {
+        "httpStatus": 409,
+        "permitIssued": false
+      },
+      "ledger": {
+        "rawRows": 1,
+        "uniquePlatformId": true,
+        "bridgeEvents": 1,
+        "uniqueSourceKey": true,
+        "storedEvents": 1,
+        "queryEventsForSample": 0,
+        "deliveryRows": 1,
+        "deliveryAttempts": 1,
+        "acceptedAttempts": 1,
+        "originalTextPreserved": true,
+        "unchangedAfterReplayAndConflict": true,
+        "unchangedAfterAllChecks": true
+      }
+    },
+    "previousEpochAfterRestart": {
+      "scope": "M1-WECHAT",
+      "phase": "stale",
+      "connectionStatus": "enabled",
+      "olderAuthorizationVersion": 20,
+      "currentAuthorizationVersion": 22,
+      "replayWithOldVersion": 409,
+      "replayWithOldSourceTime": 422,
+      "ledgerUnchanged": true
+    }
+  },
+  "processRestart": {
+    "workbenchPidBefore": 43592,
+    "workbenchPidAfter": 48124,
+    "bridgePidBefore": 48728,
+    "bridgePidAfter": 28696,
+    "workbenchReadyBeforeBridgeRecovery": true,
+    "firstReenabledAt": "2026-12-21T06:32:11.956Z",
+    "offline": {
+      "providerReportedSentAt": "2026-12-21T06:31:33.487Z",
+      "providerRedeliveredAt": "2026-12-21T06:31:54.758Z",
+      "storedOriginals": 0,
+      "deliveries": 0,
+      "mobileAttachment": "06-phone-offline.png"
+    }
+  },
+  "disable": {
+    "proof": {
+      "scope": "M1-WECHAT",
+      "phase": "inactive",
+      "sampleOrdinal": 1,
+      "sampleMatched": true,
+      "connectionStatus": "disabled",
+      "ingress": {
+        "httpStatus": 409,
+        "rejected": true
+      },
+      "queryProbe": {
+        "httpStatus": 409,
+        "rejected": true
+      },
+      "deliveryPermit": {
+        "httpStatus": 409,
+        "rejected": true,
+        "unexpectedPermitClosedAsNotSent": false
+      },
+      "ledger": {
+        "rawRows": 1,
+        "uniquePlatformId": true,
+        "bridgeEvents": 1,
+        "uniqueSourceKey": true,
+        "storedEvents": 1,
+        "queryEventsForSample": 0,
+        "deliveryRows": 1,
+        "deliveryAttempts": 1,
+        "acceptedAttempts": 1,
+        "originalTextPreserved": true,
+        "unchanged": true
+      }
+    },
+    "reauthorizedAt": "2026-12-21T06:39:01.967Z",
+    "receivedAfterReenable": "M1-WECHAT 141340 RESTART"
+  },
+  "unlink": {
+    "workbench": {
+      "scope": "M1-WECHAT",
+      "phase": "inactive",
+      "sampleOrdinal": 1,
+      "sampleMatched": true,
+      "connectionStatus": "revoked",
+      "ingress": {
+        "httpStatus": 409,
+        "rejected": true
+      },
+      "queryProbe": {
+        "httpStatus": 409,
+        "rejected": true
+      },
+      "deliveryPermit": {
+        "httpStatus": 409,
+        "rejected": true,
+        "unexpectedPermitClosedAsNotSent": false
+      },
+      "ledger": {
+        "rawRows": 1,
+        "uniquePlatformId": true,
+        "bridgeEvents": 1,
+        "uniqueSourceKey": true,
+        "storedEvents": 1,
+        "queryEventsForSample": 0,
+        "deliveryRows": 1,
+        "deliveryAttempts": 1,
+        "acceptedAttempts": 1,
+        "originalTextPreserved": true,
+        "unchanged": true
+      }
+    },
+    "localState": {
+      "checkedAt": "2026-12-21T06:42:35.693Z",
+      "workbenchConnection": "…35ff75",
+      "workbenchStatus": "revoked",
+      "gatewayState": "revocation_confirmed",
+      "authorizationVersion": 25,
+      "connectionUpdatedAt": "2026-12-21T06:42:09.704Z",
+      "registeredInLocalAccountIndex": false,
+      "localCredentialPresent": false,
+      "cursorPresent": false,
+      "replyContextCachePresent": false,
+      "pairingAllowFromFilePresent": false,
+      "preservedOriginals": 3
+    },
+    "mobileAttachment": "09-phone-unlinked.png",
+    "finalRestart": {
+      "workbenchPid": 40080,
+      "bridgePid": 42792,
+      "workbenchHealth": "ready",
+      "proof": {
+        "scope": "M1-WECHAT",
+        "phase": "inactive",
+        "sampleOrdinal": 1,
+        "sampleMatched": true,
+        "connectionStatus": "revoked",
+        "ingress": {
+          "httpStatus": 409,
+          "rejected": true
+        },
+        "queryProbe": {
+          "httpStatus": 409,
+          "rejected": true
+        },
+        "deliveryPermit": {
+          "httpStatus": 409,
+          "rejected": true,
+          "unexpectedPermitClosedAsNotSent": false
+        },
+        "ledger": {
+          "rawRows": 1,
+          "uniquePlatformId": true,
+          "bridgeEvents": 1,
+          "uniqueSourceKey": true,
+          "storedEvents": 1,
+          "queryEventsForSample": 0,
+          "deliveryRows": 1,
+          "deliveryAttempts": 1,
+          "acceptedAttempts": 1,
+          "originalTextPreserved": true,
+          "unchanged": true
+        }
+      },
+      "localState": {
+        "checkedAt": "2026-12-21T06:44:02.308Z",
+        "workbenchConnection": "…35ff75",
+        "workbenchStatus": "revoked",
+        "gatewayState": "revocation_confirmed",
+        "authorizationVersion": 25,
+        "connectionUpdatedAt": "2026-12-21T06:42:09.704Z",
+        "registeredInLocalAccountIndex": false,
+        "localCredentialPresent": false,
+        "cursorPresent": false,
+        "replyContextCachePresent": false,
+        "pairingAllowFromFilePresent": false,
+        "preservedOriginals": 3
+      },
+      "officialPlugin": {
+        "at": "2026-12-21T14:44:04.8893226+08:00",
+        "openClawResponded": true,
+        "wechatReportedRows": 0,
+        "runningRows": 0,
+        "configuredRows": 0
+      },
+      "wecom": {
+        "mode": "WeComOnly",
+        "status": "enabled",
+        "observation": "online",
+        "observedAt": "2026-12-21T06:45:50.641Z"
+      }
+    }
+  },
+  "isolatedTests": {
+    "command": "npm test",
+    "pass": 146,
+    "fail": 0,
+    "skipped": 3,
+    "skippedRequireIsolatedChrome": true
+  },
+  "redBoxScreenshots": [
+    "01-phone-binding.png",
+    "02-workbench-readiness.png",
+    "03-phone-clock-rejection.png",
+    "04-inbox-original.png",
+    "05-phone-confirmed.png",
+    "06-phone-offline.png",
+    "07-workbench-disabled.png",
+    "08-workbench-revoked.png",
+    "09-phone-unlinked.png"
+  ]
+}

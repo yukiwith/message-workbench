@@ -9,6 +9,7 @@ const statusLeaseMs = 6_000
 const statusHeartbeatMs = 4_000
 const revocationRetryMs = 10_000
 const inboundWindowMs = 5 * 60_000
+const wechatFutureClockSkewMs = 5_000
 const replyWindowMs = 10_000
 const maxPendingPerConversation = 8
 const rateWindowMs = 60_000
@@ -273,8 +274,10 @@ export function createLiveDirectBridge({
 
     // The platform's group timestamp has second precision.
     const groupSubscriptionStart = Math.floor(subscription.startedAt / 1000) * 1000
+    const futureClockSkew = channel === 'wechat' && conversation.kind === 'direct' && occurredAt > receivedAt
+      ? wechatFutureClockSkewMs : 0
     const hasSourceTime = Number.isSafeInteger(occurredAt) && occurredAt > 0
-      && occurredAt >= receivedAt - inboundWindowMs && occurredAt <= receivedAt
+      && occurredAt >= receivedAt - inboundWindowMs && occurredAt <= receivedAt + futureClockSkew
       && (conversation.kind !== 'group' || occurredAt >= groupSubscriptionStart)
     const probe = conversation.undatedProbe
     const matchesProbe = probe?.texts.has(text) && receivedAt >= probe.startsAt && clock < probe.expiresAt
@@ -290,12 +293,13 @@ export function createLiveDirectBridge({
       return
     }
 
-    const snapshotIsCurrent = snapshot?.status === 'enabled' && snapshot.subscription === subscription
+    // With a clock offset, the earliest possible send time must fall within the current authorization.
+    const authorizationSourceTime = hasSourceTime ? occurredAt - futureClockSkew : null
+    const snapshotIsCurrent = futureClockSkew === 0 && snapshot?.status === 'enabled' && snapshot.subscription === subscription
       && receivedAt >= snapshot.checkedAt && receivedAt <= snapshot.checkedAt + statusLeaseMs
     let authorizationVersion = snapshot?.authorizationVersion
     if (!snapshotIsCurrent) {
-      const current = await readCurrentAuthorization(message, activeSubscription,
-        hasSourceTime ? occurredAt : null)
+      const current = await readCurrentAuthorization(message, activeSubscription, authorizationSourceTime)
       if (!current || !activeCallbackIsFresh(activeSubscription, subscription, stopped, receivedAt, now())) return
       authorizationVersion = current.authorizationVersion
     }
@@ -325,8 +329,7 @@ export function createLiveDirectBridge({
     } catch (error) {
       let ingressError = error
       if (error.status === 409 && snapshotIsCurrent) {
-        const current = await readCurrentAuthorization(message, activeSubscription,
-          hasSourceTime ? occurredAt : null)
+        const current = await readCurrentAuthorization(message, activeSubscription, authorizationSourceTime)
         if (current && current.authorizationVersion !== authorizationVersion
             && activeCallbackIsFresh(activeSubscription, subscription, stopped, receivedAt, now())) {
           eventBody.authorizationVersion = current.authorizationVersion
