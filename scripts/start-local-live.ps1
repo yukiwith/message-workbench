@@ -1,7 +1,8 @@
 param(
     [ValidateSet('Workbench', 'Gateway')]
     [string]$Mode = 'Workbench',
-    [switch]$AllowUndatedWeComLive
+    [switch]$AllowUndatedWeComLive,
+    [switch]$WeComOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +40,9 @@ try {
         $env:WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME = if ($AllowUndatedWeComLive) { '1' } else { '0' }
         $previousEnvironment['NODE_TLS_REJECT_UNAUTHORIZED'] = $env:NODE_TLS_REJECT_UNAUTHORIZED
         $env:NODE_TLS_REJECT_UNAUTHORIZED = '1'
-        node --use-system-ca scripts/run-live-direct-bridge.mjs
+        $bridgeArguments = @('--use-system-ca', 'scripts/run-live-direct-bridge.mjs')
+        if ($WeComOnly) { $bridgeArguments += '--wecom-only' }
+        node @bridgeArguments
     } else {
         node server/start.mjs
     }

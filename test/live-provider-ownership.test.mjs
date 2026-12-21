@@ -7,9 +7,11 @@ const stoppedAccounts = { channelAccounts: {
   'openclaw-weixin': [{ accountId: 'other', running: true }, { accountId: 'bound', running: false }],
 } }
 
-function checkWith(readStatus, observations, signal = new AbortController().signal, verifyWeComPaused) {
+function checkWith(readStatus, observations, signal = new AbortController().signal,
+  verifyWeComPaused, checkWeChat = true, checkWeCom = () => true) {
   return checkProviderOwnership({ readStatus, wechatAccountId: 'bound', signal,
-    retryDelayMs: 0, verifyWeComPaused, record: observation => observations.push(observation) })
+    retryDelayMs: 0, verifyWeComPaused, checkWeChat, checkWeCom,
+    record: observation => observations.push(observation) })
 }
 
 test('ownership check recovers from a command timeout and an unreadable result', async () => {
@@ -145,6 +147,52 @@ test('a running WeCom account wins over partial warnings and never falls back', 
 
   assert.equal(ownership, 'conflict')
   assert.equal(verifications, 0)
+})
+
+test('WeCom-only ownership ignores personal WeChat runtime and verifies the configured Bot is paused', async () => {
+  const observations = []
+  let verifications = 0
+  const ownership = await checkWith(async () => ({ partial: false, warnings: [], channelAccounts: {
+    wecom: [],
+    'openclaw-weixin': [{ accountId: 'bound', running: true }],
+  } }), observations, undefined, async () => {
+    verifications++
+    return true
+  }, false)
+
+  assert.equal(ownership, 'exclusive')
+  assert.equal(verifications, 1)
+  assert.deepEqual(observations, [])
+})
+
+test('WeCom-only ownership still stops immediately for a running WeCom account', async () => {
+  const observations = []
+  let verifications = 0
+  let calls = 0
+  const ownership = await checkWith(async () => {
+    calls++
+    return { partial: true, warnings: ['partial'], channelAccounts: {
+      wecom: [{ running: true }],
+      'openclaw-weixin': [{ accountId: 'bound', running: true }],
+    } }
+  }, observations, undefined, async () => {
+    verifications++
+    return true
+  }, false)
+
+  assert.equal(ownership, 'conflict')
+  assert.equal(calls, 1)
+  assert.equal(verifications, 0)
+  assert.deepEqual(observations, [])
+})
+
+test('ownership check fails closed when no channel is selected', async () => {
+  const observations = []
+  const ownership = await checkWith(async () => ({ channelAccounts: {} }), observations,
+    undefined, undefined, false, () => false)
+
+  assert.equal(ownership, 'unavailable')
+  assert.deepEqual(observations.map(({ attempt }) => attempt), [1, 2, 3])
 })
 
 test('releasing WeCom keeps the WeChat-only ownership check active', async () => {

@@ -118,6 +118,8 @@ node --test test/bridge.test.mjs
 
 需要把两个账号交回 OpenClaw 原有的处理流程时，先停止实时桥接，再对同一账号执行 `channels.start`。实时桥接允许已经明确获准的企微单聊留空原发时间。个人微信原发时间取自平台回调。
 
+仅验证企微时，先确认 OpenClaw 原企微收发已暂停，再使用 `-Mode Gateway -WeComOnly -AllowUndatedWeComLive` 启动签名桥接。
+
 #### 安装企微插件并配置机器人
 
 首装时在本机 Gateway 安装已验证的官方企微插件版本。本轮现场组合为 OpenClaw `2026.12.12`、企微插件 `2026.7.2` 和企微 Node SDK `1.0.7`。 [企微官方插件配置](https://github.com/WecomTeam/wecom-openclaw-plugin/blob/main/README.zh.md#手动安装)
