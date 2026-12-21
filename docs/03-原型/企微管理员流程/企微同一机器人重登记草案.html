@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>企微同一机器人重登记 · 确认版原型</title>
+  <link rel="stylesheet" href="../prototype.css">
+  <link rel="stylesheet" href="../channels.css">
+  <style>
+    main { width: min(100% - 32px, 696px); margin: 48px auto; }
+    h1 { font-size: clamp(24px, 5vw, 36px); }
+    .demo-card { padding: 20px; }
+    .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    fieldset { margin: 0; padding: 0; border: 0; }
+    .withdraw-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+    .withdraw-option:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
+    .withdraw-option small { display: block; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <main class="stack">
+    <header class="stack">
+      <h1>渠道连接</h1>
+      <p class="muted small">同一测试机器人重新登记 · 离线确认版原型</p>
+    </header>
+    <article class="panel demo-card stack">
+      <header>
+        <h2>企业微信智能机器人 <span id="connection-status" class="chip" data-tone="green">可用</span></h2>
+        <p id="connection-summary" class="muted small">DEMO-WECOM-001 · 本人私聊可收件、查询和回复</p>
+      </header>
+      <div class="demo-actions">
+        <button type="button" class="button secondary" id="withdraw">撤回鉴权</button>
+        <button type="button" class="button primary" id="register" hidden>登记连接</button>
+        <button type="button" class="button primary" id="continue-binding" hidden>查看核验进度</button>
+        <button type="button" class="button secondary" id="reset">重置演示</button>
+      </div>
+    </article>
+  </main>
+
+  <dialog id="withdraw-dialog" class="dialog" aria-labelledby="withdraw-title">
+    <form method="dialog">
+      <header class="dialog-head">
+        <div><h2 id="withdraw-title">撤回企业微信鉴权</h2><p>企业微信智能机器人</p></div>
+      </header>
+      <div class="dialog-body">
+        <p>旧连接停止收发，撤回历史保留在接入记录。请选择本机机器人配置如何处理。</p>
+        <fieldset class="stack">
+          <legend class="sr-only">本机机器人配置</legend>
+          <label class="withdraw-option">
+            <input type="radio" name="withdraw-mode" value="keep">
+            <span><strong>保留本机配置供重新登记</strong><small>撤回工作台连接权限。同一工作区、同一账号和同一机器人可自动复核已核验的本人私聊。</small></span>
+          </label>
+          <label class="withdraw-option">
+            <input type="radio" name="withdraw-mode" value="clear" checked>
+            <span><strong>同时清除本机机器人凭据</strong><small>随后重新登记时，由本机操作者配置凭据并完成本轮本人私聊核验。</small></span>
+          </label>
+        </fieldset>
+      </div>
+      <footer class="dialog-footer">
+        <button class="button secondary" value="cancel">取消</button>
+        <button class="button danger" value="withdraw">确认撤回鉴权</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="binding-dialog" class="dialog" aria-labelledby="binding-title">
+    <form method="dialog">
+      <header class="dialog-head">
+        <div><h2 id="binding-title">企微绑定核验</h2><p>本机配置、本人私聊和收件授权逐步核验</p></div>
+        <button class="button icon-only dialog-close" value="later" aria-label="关闭">×</button>
+      </header>
+      <div class="dialog-body">
+        <p>新连接标识 · <strong>DEMO-WECOM-002</strong></p>
+        <div class="channel-enable-check-list" id="check-rows" aria-live="polite">
+          <div class="channel-enable-check-row"><strong>本机企微配置</strong><span></span></div>
+          <div class="channel-enable-check-row"><strong>新连接签名范围与 Gateway 在线</strong><span></span></div>
+          <div class="channel-enable-check-row"><strong>本人私聊</strong><span></span></div>
+        </div>
+        <p id="binding-detail"></p>
+        <div id="authorization" class="banner" data-tone="info" hidden>
+          <strong>授权内容</strong>
+          <p>在新连接上为已匹配的本人私聊授权收件、查询和回复。</p>
+        </div>
+      </div>
+      <footer class="dialog-footer">
+        <button id="authorize" class="button primary" value="authorize" disabled>确认授权</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script>
+    const element = id => document.getElementById(id)
+    const withdrawDialog = element('withdraw-dialog')
+    const bindingDialog = element('binding-dialog')
+    const checkRows = [...element('check-rows').children]
+    const expectedDetail = ['本机企微配置已核验', '已收到新连接的在线确认', '已匹配此前核验的本人私聊']
+    const pendingDetail = ['正在核验本机配置', '等待新连接在线', '等待匹配本人私聊']
+    let timers = []
+    let keepConfiguration = false
+
+    function setConnection(status, summary, tone, action) {
+      element('connection-status').textContent = status
+      element('connection-status').dataset.tone = tone
+      element('connection-summary').textContent = summary
+      for (const id of ['withdraw', 'register', 'continue-binding']) element(id).hidden = id !== action
+    }
+
+    function setChecks(count) {
+      checkRows.forEach((row, index) => {
+        row.dataset.ready = String(index < count)
+        row.querySelector('span').textContent = index < count
+          ? `✓ ${expectedDetail[index]}`
+          : !keepConfiguration && index === 0 ? '等待配置机器人凭据' : pendingDetail[index]
+      })
+      element('authorize').disabled = count < checkRows.length
+      element('authorization').hidden = count < checkRows.length
+    }
+
+    function reset() {
+      for (const timer of timers) clearTimeout(timer)
+      timers = []
+      keepConfiguration = false
+      withdrawDialog.querySelector('[value="clear"]').checked = true
+      setConnection('可用', 'DEMO-WECOM-001 · 本人私聊可收件、查询和回复', 'green', 'withdraw')
+    }
+
+    element('withdraw').addEventListener('click', () => {
+      withdrawDialog.returnValue = 'cancel'
+      withdrawDialog.showModal()
+    })
+    withdrawDialog.addEventListener('close', () => {
+      if (withdrawDialog.returnValue !== 'withdraw') return
+      keepConfiguration = withdrawDialog.querySelector('input:checked').value === 'keep'
+      setConnection('授权已撤回', '旧连接收件、查询和回复权限已撤回', 'gray', 'register')
+    })
+    element('register').addEventListener('click', () => {
+      setConnection('核验中', 'DEMO-WECOM-002 · 等待核验并确认授权', 'amber', 'continue-binding')
+      setChecks(0)
+      element('binding-detail').textContent = keepConfiguration
+        ? '正在核验同一机器人的连接和本人私聊。'
+        : '请在本机 OpenClaw 配置获准机器人，保存后自动继续核验。'
+      bindingDialog.returnValue = 'later'
+      bindingDialog.showModal()
+      if (keepConfiguration) timers = [1, 2, 3].map((count) => setTimeout(() => {
+        setChecks(count)
+        if (count === 3) element('binding-detail').textContent = ''
+      }, count * 430))
+    })
+    element('continue-binding').addEventListener('click', () => {
+      bindingDialog.returnValue = 'later'
+      bindingDialog.showModal()
+    })
+    bindingDialog.addEventListener('close', () => {
+      if (bindingDialog.returnValue !== 'authorize' || element('authorize').disabled) return
+      setConnection('可用', 'DEMO-WECOM-002 · 本人私聊可收件、查询和回复', 'green', 'withdraw')
+    })
+    element('reset').addEventListener('click', reset)
+  </script>
+</body>
+</html>

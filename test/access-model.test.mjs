@@ -284,6 +284,88 @@ test('未绑定撤销本地结束，已绑定撤销等待网关且旧回调不�
   }), 409, 'AUTHORIZATION_CHANGED')
 })
 
+test('企微撤回可持久记录保留本机配置并在签名状态中返回', async t => {
+  const store = await openConnectionStore(t)
+  const workspaceId = store.owner.workspaceId
+  const pending = store.connections.create(store.owner.userId, workspaceId, randomUUID(), {
+    channel: 'wecom', label: '保留配置的测试机器人',
+  }).view
+  assert.equal(Object.hasOwn(pending, 'retainLocalConfiguration'), false)
+  assert.equal(Object.hasOwn(store.connections.getGatewayState(pending.id), 'retainLocalConfiguration'), false)
+  assertApiError(() => store.connections.change(store.owner.userId, workspaceId, pending.id, {
+    expectedVersion: pending.version,
+    action: 'revoke',
+    retainLocalConfiguration: true,
+  }), 409, 'BINDING_CONFLICT')
+  const bound = store.connections.recordVerifiedBinding(pending.id, {
+    authorizationVersion: pending.authorizationVersion,
+    providerAccountId: 'corp-account-retained',
+    capabilities: verifiedCapabilities,
+  })
+
+  store.db.prepare(`INSERT INTO wecom_bindings (
+    connection_id, workspace_id, anchor_connection_id, revision, requested_by, phase, created_at, updated_at
+  ) VALUES (?, ?, ?, 1, ?, 'awaiting_bridge', ?, ?)`)
+    .run(bound.id, workspaceId, bound.id, store.owner.userId, Date.now(), Date.now())
+  assertApiError(() => store.connections.change(store.owner.userId, workspaceId, bound.id, {
+    expectedVersion: bound.version,
+    action: 'revoke',
+    retainLocalConfiguration: true,
+  }), 409, 'BINDING_CONFLICT')
+  store.db.prepare('DELETE FROM wecom_bindings WHERE connection_id = ?').run(bound.id)
+
+  const revoked = store.connections.change(store.owner.userId, workspaceId, bound.id, {
+    expectedVersion: bound.version,
+    action: 'revoke',
+    retainLocalConfiguration: true,
+  })
+  assert.equal(revoked.statusCode, 202)
+  assert.equal(revoked.view.status, 'revoking')
+  assert.equal(revoked.view.retainLocalConfiguration, true)
+  assert.equal(store.db.prepare('SELECT retain_local_configuration FROM connections WHERE id = ?')
+    .get(bound.id).retain_local_configuration, 1)
+  assert.deepEqual(store.connections.getGatewayState(bound.id), {
+    connectionId: bound.id,
+    status: 'revoking',
+    authorizationVersion: bound.authorizationVersion + 1,
+    retainLocalConfiguration: true,
+  })
+
+  const confirmed = store.connections.reportGatewayState(bound.id, {
+    authorizationVersion: revoked.view.authorizationVersion,
+    providerAccountId: 'corp-account-retained',
+    gatewayVersion: 'test-gateway',
+    pluginVersion: 'test-plugin',
+    observedState: 'revocation_confirmed',
+    capabilities: {},
+  })
+  assert.equal(confirmed.status, 'revoked')
+  assert.equal(confirmed.retainLocalConfiguration, true)
+  assert.equal(store.connections.getGatewayState(bound.id).retainLocalConfiguration, true)
+  const completedView = store.connections.list(store.owner.userId, workspaceId, {}).items
+    .find(connection => connection.id === bound.id)
+
+  assertApiError(() => store.connections.change(store.owner.userId, workspaceId, bound.id, {
+    expectedVersion: completedView.version,
+    action: 'revoke',
+    retainLocalConfiguration: false,
+  }), 409, 'BINDING_CONFLICT')
+
+  const wechatPending = store.connections.create(store.owner.userId, workspaceId, randomUUID(), {
+    channel: 'wechat', label: '个人微信测试账号',
+  }).view
+  const wechat = store.connections.recordVerifiedBinding(wechatPending.id, {
+    authorizationVersion: wechatPending.authorizationVersion,
+    providerAccountId: 'wechat-account-retained',
+    capabilities: verifiedCapabilities,
+  })
+  assertApiError(() => store.connections.change(store.owner.userId, workspaceId, wechat.id, {
+    expectedVersion: wechat.version,
+    action: 'revoke',
+    retainLocalConfiguration: false,
+  }), 422, 'INVALID_INPUT')
+})
+
 test('标签、provider ID及能力快照拒绝 NUL 或显式 null', async t => {
   const store = await openConnectionStore(t)
   const workspaceId = store.owner.workspaceId

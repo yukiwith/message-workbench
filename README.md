@@ -74,7 +74,7 @@ Invoke-RestMethod "$wbBase/api/v1/session" -Method Delete -WebSession $wbSession
   -Headers @{ Origin = $wbBase; 'X-Workbench-CSRF' = $wbIdentity.csrfToken }
 ```
 
-连接由具备 `connections:manage` 权限的成员在当前工作区创建，新连接进入待绑定状态。管理员通过本机 API 配置会话权限和发送者映射，确认 Gateway 已报告在线后，可在「渠道连接」点击「启用连接」。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问)
+连接由具备 `connections:manage` 权限的成员在当前工作区创建。企微在「登记连接」后打开绑定核验，待本机配置、Gateway 在线与本人私聊均核验通过后，一次确认即可授予该私聊权限并启用。其他已绑定连接可在 Gateway 确认在线后通过「渠道连接」启用。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问)
 
 ## 本机 Gateway 桥接
 
@@ -118,6 +118,18 @@ node --test test/bridge.test.mjs
 
 需要把两个账号交回 OpenClaw 原有的处理流程时，先停止实时桥接，再对同一账号执行 `channels.start`。实时桥接允许已经明确获准的企微单聊留空原发时间。个人微信原发时间取自平台回调。
 
+#### 安装企微插件并配置机器人
+
+首装时在本机 Gateway 安装已验证的官方企微插件版本。本轮现场组合为 OpenClaw `2026.12.12`、企微插件 `2026.7.2` 和企微 Node SDK `1.0.7`。 [企微官方插件配置](https://github.com/WecomTeam/wecom-openclaw-plugin/blob/main/README.zh.md#手动安装)
+
+```powershell
+openclaw plugins install '@wecom/wecom-openclaw-plugin@2026.7.2'
+```
+
+在企业微信创建获准的测试智能机器人，选择 API 模式和长连接。通过 `openclaw channels add` 的交互入口录入 Bot ID 和 Secret，或在本机受控 OpenClaw 配置中设置单账号 `channels.wecom.botId`、`channels.wecom.secret`、`channels.wecom.enabled=true` 和 `channels.wecom.connectionMode="websocket"`。由账号操作者在本机录入 Secret。 [腾讯企微长连接操作说明](https://cloud.tencent.com/document/product/1831/137051)
+
+配置生效后核对机器人认证和获准本人私聊，按前文登记工作台连接、发送者和权限。切换到工作台实时桥接前先停止测试账号的 OpenClaw 原收发进程。双路启动脚本复用已登记的企微和个人微信连接。
+
 #### 企微单聊和授权群共用一条长连接
 
 企业微信的本人单聊和已登记群使用同一个机器人、同一个桥接进程和同一条长连接。保留现有启动命令，在工作台数据目录的 `config/wecom-groups.json` 登记已核验的群及发送者。平台标识从获准联调中取得，配置保存在本机数据目录。
@@ -142,6 +154,16 @@ node --test test/bridge.test.mjs
 群 @ 依据已认证的企微 Bot API 所路由的消息和登记的机器人、群及发送者。群消息按 `chatid` 分流，并使用当前回调的原始请求头回复。平台回调没有可信原发时间时，群默认拒绝收件。获准的合成文本现场联调可以在该群配置 `undatedProbe`，填写带时区的 `startsAt`、`expiresAt` 和精确匹配的 `texts` 数组。只有在此时段收到的指定文本可将原发时间留空，桥接仍检查认证会话、当前授权状态和消息 ID。 [企微长连接与群聊接入说明](https://cloud.tencent.com/document/product/1831/137051)
 
 启用群配置后，私聊与群各有独立的收件和查询预算，每个会话有自己的有界队列。同一群的排队和回复超时不会阻塞私聊，也不会复用其他会话的回复上下文。
+
+#### 企微断线与撤回鉴权
+
+断开时工作台使原授权版本和旧回复帧失效。停用保留机器人凭据和已有会话授权。打开「启用连接」时，页面自动读取当前授权版本的在线、会话和映射状态。Gateway 在线确认通过后，可点击「确认启用」并用新发的获准合成消息核对收发。 [签名状态和发送许可](docs/04-接口文档.md#状态上报与入站)
+
+管理员在工作台提交「撤回鉴权」后，企微桥接停止原连接的接收和回复，关闭该企微长连接，并使旧授权版本失效。选择「保留本机配置供重新登记」时，桥接在长连接关闭后确认工作台授权撤回。选择默认的「同时清除本机机器人凭据」时，桥接还会使用 OpenClaw 配置修订校验清理已登记单账号的 `botId` 和 `secret`，核对清理生效后再回报 `revocation_confirmed`。操作中断时，连接保持「撤销中」，桥接恢复后按已登记的方式继续处理。接入记录保留历史。 [OpenClaw 配置修订接口](https://docs.openclaw.ai/gateway/configuration/config-rpc)
+
+点击「登记连接」后，当前工作区的企微桥接签名范围会切换至新连接。保留本机配置后，桥接重新认证同一机器人，工作台匹配同一工作区、同一账号此前通过真实私聊核验的发送者。
+
+完整清除后重新登记同一机器人时，发起登记的本机初始管理员可以在「企微绑定核验」窗口填写 Bot ID 和 Secret。点击「保存配置」后，工作台将凭据写入本机 OpenClaw 的企微单账号配置，保持 OpenClaw 原企微收发停用，由工作台桥接继续核验。Secret 仅存入本机 OpenClaw 配置。首次登记需要在本机 OpenClaw 配置获准机器人的凭据并暂停原收发。首次登记、完整清除后登记，以及机器人或账号不匹配时，使用窗口给出的本轮核验码完成本人私聊核验。窗口各项通过后，点击「确认授权」，为新连接的本人私聊开启收件、查询和回复。 [完整清除凭据后在工作台配置](docs/03-交互说明.md#完整清除凭据后在工作台配置确认版)
 
 ## 数据库和本机回归
 

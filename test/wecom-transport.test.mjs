@@ -307,3 +307,31 @@ test('SDK 回复错误不会被当作已接受', async () => {
   await assert.rejects(messages[0].reply('测试回复'), /未收到成功确认/u)
   transport.stop()
 })
+
+test('企微关闭失败可重试，停止后的 SDK 错误由传输层处理', async () => {
+  const errors = []
+  const transport = startWeComTransport({
+    WSClient: class extends FakeWSClient {
+      isConnected = true
+
+      disconnect() {
+        if (this.disconnectCalls === 0) {
+          this.disconnectCalls++
+          throw new Error('synthetic temporary disconnect failure')
+        }
+        this.isConnected = false
+        super.disconnect()
+        queueMicrotask(() => this.emit('error', new Error('synthetic late socket error')))
+      }
+    },
+    botId: 'bot-123',
+    secret: 'private-sdk-secret',
+    onMessage() {},
+    onError: error => errors.push(error.message),
+  })
+
+  assert.equal(transport.stop(), false)
+  assert.equal(transport.stop(), true)
+  await Promise.resolve()
+  assert.deepEqual(errors, ['synthetic temporary disconnect failure'])
+})

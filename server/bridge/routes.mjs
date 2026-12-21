@@ -15,6 +15,28 @@ const capabilities = object({
   media: capability,
   proactive: capability,
 })
+const bindingReport = {
+  ...object({
+    authorizationVersion: positiveVersion,
+    state: choice('awaiting_credentials', 'provider_conflict', 'connecting', 'online', 'offline'),
+    providerAccountId: providerId,
+    gatewayVersion: text(1, 128),
+    pluginVersion: text(1, 128),
+    capabilities,
+  }, ['authorizationVersion', 'state']),
+  allOf: [{
+    if: { properties: { state: { const: 'online' } }, required: ['state'] },
+    then: { required: ['providerAccountId', 'gatewayVersion', 'pluginVersion', 'capabilities'] },
+  }],
+}
+const bindingProof = object({
+  authorizationVersion: positiveVersion,
+  providerAccountId: providerId,
+  providerSenderId: providerId,
+  providerConversationId: providerId,
+  providerMessageId: providerId,
+  challengeCode: { type: 'string', pattern: '^WB-[A-Za-z0-9_-]{10,16}$' },
+}, ['authorizationVersion', 'providerAccountId', 'providerSenderId', 'providerConversationId', 'providerMessageId', 'challengeCode'])
 const conversationReference = object({
   providerConversationId: providerId,
   type: choice('direct', 'group'),
@@ -174,6 +196,24 @@ export function registerBridgeRoutes(app, getBridge) {
       credential,
       request.params.connectionId,
       request.body,
+    ))
+
+    route('GET', '/connections/:connectionId/wecom-binding', {
+      params: params('connectionId'),
+    }, (service, credential, request) => service.getWecomBinding(credential, request.params.connectionId))
+
+    route('PUT', '/connections/:connectionId/wecom-binding', {
+      params: params('connectionId'),
+      body: bindingReport,
+    }, (service, credential, request) => service.reportWecomBinding(
+      credential, request.params.connectionId, request.body,
+    ))
+
+    route('POST', '/connections/:connectionId/wecom-binding/proof', {
+      params: params('connectionId'),
+      body: bindingProof,
+    }, (service, credential, request) => service.verifyWecomBindingProof(
+      credential, request.params.connectionId, request.body,
     ))
 
     route('POST', '/events', { body: inboundEvent }, (service, credential, request, reply) => {

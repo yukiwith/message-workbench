@@ -102,13 +102,54 @@ export function registerAccessRoutes(app, getAccess) {
   })
   route('PATCH', `${workspace}/connections/:connectionId`, {
     params: params('workspaceId', 'connectionId'),
-    body: object({ expectedVersion: positiveVersion, action: choice('enable', 'disable', 'revoke') }, ['expectedVersion', 'action']),
+    body: object({
+      expectedVersion: positiveVersion,
+      action: choice('enable', 'disable', 'revoke'),
+      retainLocalConfiguration: { type: 'boolean' },
+    }, ['expectedVersion', 'action']),
   }, ({ connections }, { user }, request, reply) => {
     const { workspaceId, connectionId } = request.params
     const { view, statusCode } = connections.change(user.id, workspaceId, connectionId, request.body)
     if (statusCode === 202) reply.header('Location', `${prefix}/workspaces/${workspaceId}/operations/${view.operationId}`)
     return reply.code(statusCode).send(view)
   })
+  route('GET', `${workspace}/connections/:connectionId/readiness`, {
+    params: params('workspaceId', 'connectionId'),
+  }, ({ connections, wecomBindings }, { user }, request) => {
+    const { workspaceId, connectionId } = request.params
+    const readiness = connections.readiness(user.id, workspaceId, connectionId)
+    if (readiness.connection.channel === 'wecom') {
+      return wecomBindings.enrollmentReadiness(user.id, workspaceId, readiness)
+    }
+    return readiness
+  })
+  route('GET', `${workspace}/connections/:connectionId/wecom-binding`, {
+    params: params('workspaceId', 'connectionId'),
+  }, ({ wecomBindings }, { user }, request) => wecomBindings.get(
+    user.id, request.params.workspaceId, request.params.connectionId,
+  ))
+  route('POST', `${workspace}/connections/:connectionId/wecom-binding`, {
+    params: params('workspaceId', 'connectionId'),
+    body: object({ expectedVersion: positiveVersion }, ['expectedVersion']),
+  }, ({ wecomBindings }, { user }, request) => wecomBindings.start(
+    user.id, request.params.workspaceId, request.params.connectionId, request.body,
+  ))
+  route('POST', `${workspace}/connections/:connectionId/wecom-binding/credentials`, {
+    params: params('workspaceId', 'connectionId'),
+    body: object({
+      expectedVersion: positiveVersion,
+      botId: text(1, 256),
+      secret: text(1, 4096),
+    }, ['expectedVersion', 'botId', 'secret']),
+  }, ({ wecomBindings }, { user }, request) => wecomBindings.saveCredentials(
+    user.id, request.params.workspaceId, request.params.connectionId, request.body,
+  ))
+  route('POST', `${workspace}/connections/:connectionId/wecom-binding/authorize`, {
+    params: params('workspaceId', 'connectionId'),
+    body: object({ expectedVersion: positiveVersion }, ['expectedVersion']),
+  }, ({ wecomBindings }, { user }, request) => wecomBindings.authorize(
+    user.id, request.params.workspaceId, request.params.connectionId, request.body,
+  ))
 
   route('GET', `${workspace}/operations/:operationId`, { params: params('workspaceId', 'operationId') },
     ({ connections }, { user }, request, reply) => {

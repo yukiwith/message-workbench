@@ -101,7 +101,7 @@ function resolveEligibleText(resolveReply, row) {
   return text
 }
 
-export function createBridgeDeliveries(db, { resolveReply, now = Date.now } = {}) {
+export function createBridgeDeliveries(db, { resolveReply, isConnectionInScope = (key, connectionId) => key?.connectionIds?.has(connectionId), now = Date.now } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('投递服务需要 SQLite 数据库。')
   if (typeof resolveReply !== 'function' || typeof now !== 'function') {
     throw new TypeError('投递服务需要回复解析函数和时钟。')
@@ -157,7 +157,7 @@ export function createBridgeDeliveries(db, { resolveReply, now = Date.now } = {}
 
   function requireDelivery(key, deliveryId) {
     const row = readDelivery.get(deliveryId)
-    if (!row || !key?.connectionIds?.has(row.connection_id)) {
+    if (!row || !isConnectionInScope(key, row.connection_id)) {
       throw notFound()
     }
     return row

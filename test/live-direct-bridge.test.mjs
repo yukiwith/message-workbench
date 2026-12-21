@@ -39,6 +39,80 @@ function fixture(t, { channel = 'wecom', acceptUndatedLiveWeCom = false, failing
   }
 }
 
+function authorizationEpochFixture(t, { initialStatus = 'disabled', initialAuthorizationVersion = 5, onEvent, groups = [] } = {}) {
+  const instant = Date.parse('2026-12-17T06:00:00.000Z')
+  const clock = { value: instant }
+  const serverState = {
+    authorizationVersion: initialAuthorizationVersion,
+    status: initialStatus,
+    intakeAuthorizedAt: initialStatus === 'enabled' ? new Date(instant - 1_000).toISOString() : null,
+  }
+  const calls = []
+  const events = []
+  let replyContextRef = null
+  const client = {
+    async request(method, path, body) {
+      calls.push({ method, path, body: body === undefined ? undefined : structuredClone(body) })
+      if (path.endsWith('/state') && method === 'GET') return { status: 200, data: { ...serverState } }
+      if (path.endsWith('/state') && method === 'PUT') {
+        return { status: 200, data: { ...serverState } }
+      }
+      if (path.endsWith('/events')) {
+        events.push(structuredClone(body))
+        const outcome = onEvent?.(body, events.length)
+        if (outcome instanceof Error) throw outcome
+        replyContextRef = body.replyContextRef
+        return { status: 201, data: { deliveryId: `delivery-${body.providerMessageId}`, disposition: 'stored', duplicate: false } }
+      }
+      if (path.endsWith('/consume')) {
+        return { status: 200, data: {
+          attemptId: body.attemptId,
+          replyContextRef,
+          text: '已收到，原文已保存。',
+          expiresAt: new Date(clock.value + 5_000).toISOString(),
+        } }
+      }
+      if (path.endsWith('/receipt')) return { status: 200, data: { state: body.outcome } }
+      throw new Error(`Unexpected bridge request ${method} ${path}`)
+    },
+  }
+  const bridge = createLiveDirectBridge({
+    client,
+    connectionId: 'epoch-connection',
+    channel: 'wecom',
+    providerAccountId: 'epoch-account',
+    senderId: 'epoch-owner',
+    gatewayVersion: 'epoch-gateway',
+    pluginVersion: 'epoch-plugin',
+    acceptUndatedLiveWeCom: true,
+    groups,
+    verifiedAt: new Date(instant).toISOString(),
+    now: () => clock.value,
+  })
+  t.after(() => bridge.stop())
+
+  return {
+    bridge,
+    calls,
+    events,
+    instant,
+    clock,
+    serverState,
+    message(options = {}) {
+      const receivedAt = options.receivedAt ?? clock.value
+      return {
+        providerSenderId: 'epoch-owner',
+        providerConversationId: 'epoch-owner',
+        providerMessageId: options.providerMessageId ?? 'epoch-message',
+        occurredAt: Object.hasOwn(options, 'occurredAt') ? options.occurredAt : receivedAt,
+        receivedAt,
+        text: options.text ?? '重启授权后的获准合成消息',
+        async reply(text) { calls.push({ method: 'provider_reply', text }) },
+      }
+    },
+  }
+}
+
 test('temporary live WeCom accepts only its authorized current private callback and replies after permit consumption', async t => {
   const { bridge, calls, message } = fixture(t, { acceptUndatedLiveWeCom: true })
   await bridge.onOnline()
@@ -66,6 +140,186 @@ test('undated source cannot enter the standard WeCom path', async t => {
   await bridge.onMessage(message)
   assert.deepEqual(calls[1].body.capabilities, {})
   assert.equal(calls.filter(call => call.path?.endsWith('/events')).length, 0)
+})
+
+test('an immediate post-enable callback refreshes its WeCom authorization epoch and receives an accepted reply', async t => {
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t)
+  await bridge.onOnline()
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 1)
+
+  clock.value = instant + 50
+  serverState.authorizationVersion = 6
+  serverState.status = 'enabled'
+  serverState.intakeAuthorizedAt = new Date(instant + 25).toISOString()
+  await bridge.onMessage(message({ providerMessageId: 'immediate-after-enable', occurredAt: instant + 50 }))
+
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 2,
+    'missing or disabled cache makes one signed authoritative state read')
+  assert.equal(events.length, 1)
+  assert.deepEqual([events[0].authorizationVersion, events[0].providerMessageId,
+    events[0].occurredAt, events[0].sourceWindowVerified], [6, 'immediate-after-enable',
+    new Date(instant + 50).toISOString(), true])
+  assert.equal(calls.filter(call => call.method === 'provider_reply').length, 1)
+  assert.deepEqual(calls.findLast(call => call.path?.endsWith('/receipt'))?.body?.outcome, 'accepted')
+})
+
+test('a callback received before the new WeCom authorization boundary is not retagged or replayed', async t => {
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t)
+  await bridge.onOnline()
+  clock.value = instant + 1_000
+  serverState.authorizationVersion = 6
+  serverState.status = 'enabled'
+  serverState.intakeAuthorizedAt = new Date(instant + 500).toISOString()
+
+  await bridge.onMessage(message({ providerMessageId: 'before-enable', receivedAt: instant + 250,
+    occurredAt: instant + 200 }))
+  assert.equal(events.length, 0)
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 2,
+    'the eligible fresh frame triggers one authoritative read before its timestamp is rejected')
+
+  clock.value = instant + 10_000
+  await bridge.onMessage(message({ providerMessageId: 'stale-replay', receivedAt: instant,
+    occurredAt: instant }))
+  assert.equal(events.length, 0)
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 2,
+    'a stale replay is rejected before another authoritative read')
+})
+
+test('a WeCom authorization fallback cannot accept a callback after its authenticated subscription ends', async t => {
+  const instant = Date.parse('2026-12-17T06:00:00.000Z')
+  const calls = []
+  let stateReads = 0
+  let releaseStateRead
+  let startStateRead
+  const stateReadStarted = new Promise(resolve => { startStateRead = resolve })
+  const heldStateRead = new Promise(resolve => { releaseStateRead = resolve })
+  const serverState = { authorizationVersion: 5, status: 'disabled', intakeAuthorizedAt: null }
+  let bridge
+  const client = {
+    async request(method, path, body) {
+      calls.push({ method, path, body })
+      if (path.endsWith('/state') && method === 'GET') {
+        stateReads += 1
+        if (stateReads === 2) {
+          startStateRead()
+          await heldStateRead
+        }
+        return { status: 200, data: { ...serverState } }
+      }
+      if (path.endsWith('/state') && method === 'PUT') return { status: 200, data: { ...serverState } }
+      if (path.endsWith('/events')) return { status: 201, data: { deliveryId: 'unexpected-event', duplicate: false } }
+      throw new Error(`Unexpected bridge request ${method} ${path}`)
+    },
+  }
+  bridge = createLiveDirectBridge({
+    client, connectionId: 'subscription-connection', channel: 'wecom', providerAccountId: 'subscription-account',
+    senderId: 'subscription-owner', gatewayVersion: 'subscription-gateway', pluginVersion: 'subscription-plugin',
+    acceptUndatedLiveWeCom: true, verifiedAt: new Date(instant).toISOString(), now: () => instant,
+  })
+  t.after(() => bridge.stop())
+
+  await bridge.onOnline()
+  serverState.authorizationVersion = 6
+  serverState.status = 'enabled'
+  serverState.intakeAuthorizedAt = new Date(instant).toISOString()
+  const incoming = bridge.onMessage({
+    providerSenderId: 'subscription-owner', providerConversationId: 'subscription-owner',
+    providerMessageId: 'subscription-ended-during-refresh', occurredAt: instant, receivedAt: instant,
+    text: '授权边界竞态合成消息',
+  })
+  await stateReadStarted
+  const offline = bridge.onOffline()
+  releaseStateRead()
+  await incoming
+  await offline
+
+  assert.equal(stateReads >= 2, true)
+  assert.equal(calls.some(call => call.path.endsWith('/events')), false,
+    'an authenticated session change during the signed read invalidates the callback')
+})
+
+test('a cached WeCom epoch retries one 409 only after a fresh authorized epoch and preserves the frame context', async t => {
+  let authorizationChanged = false
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t, {
+    initialStatus: 'enabled',
+    groups: [{
+      providerConversationId: 'epoch-group',
+      displayName: '合成授权群',
+      verifiedAt: '2026-12-17T06:00:00.000Z',
+      allowedSenderIds: ['epoch-owner'],
+    }],
+    onEvent(_body, sequence) {
+      if (sequence !== 1) return
+      authorizationChanged = true
+      serverState.authorizationVersion = 6
+      serverState.intakeAuthorizedAt = new Date(instant + 100).toISOString()
+      clock.value = instant + 2_000
+      throw Object.assign(new Error('authorization changed'), { status: 409 })
+    },
+  })
+  await bridge.onOnline()
+  clock.value = instant + 2_000
+  await bridge.onMessage(message({ providerMessageId: 'authorization-race', receivedAt: instant + 150,
+    occurredAt: instant + 125 }))
+
+  assert.equal(authorizationChanged, true)
+  assert.equal(events.length, 2)
+  const first = events[0]
+  const retried = events[1]
+  assert.equal(first.authorizationVersion, 5)
+  assert.equal(retried.authorizationVersion, 6)
+  assert.deepEqual({ ...retried, authorizationVersion: first.authorizationVersion }, first,
+    'retry keeps the source ID, provider timestamp, reply context and expiration unchanged')
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 2,
+    'a cached epoch conflict permits only one authoritative read')
+  assert.equal(calls.filter(call => call.method === 'provider_reply').length, 1)
+  assert.equal(calls.findLast(call => call.path?.endsWith('/receipt'))?.body?.outcome, 'accepted')
+
+  for (let index = 0; index < 59; index += 1) {
+    await bridge.onMessage(message({ providerMessageId: `quota-${index + 1}` }))
+  }
+  const eventCountAtLimit = events.length
+  await bridge.onMessage(message({ providerMessageId: 'quota-over-limit' }))
+  assert.equal(eventCountAtLimit, 61, 'the rejected first 409 attempt and exactly 60 admitted direct frames were attempted')
+  assert.equal(events.length, eventCountAtLimit, 'authorization refresh does not reserve the quota twice')
+})
+
+test('a cached WeCom epoch never retries a pre-enable frame after a 409', async t => {
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t, {
+    initialStatus: 'enabled',
+    onEvent(_body, sequence) {
+      if (sequence !== 1) return
+      serverState.authorizationVersion = 6
+      serverState.intakeAuthorizedAt = new Date(instant + 500).toISOString()
+      clock.value = instant + 1_000
+      throw Object.assign(new Error('authorization changed'), { status: 409 })
+    },
+  })
+  await bridge.onOnline()
+  clock.value = instant + 1_000
+  await bridge.onMessage(message({ providerMessageId: 'before-enable-after-409', receivedAt: instant + 250,
+    occurredAt: instant + 200 }))
+
+  assert.equal(events.length, 1)
+  assert.equal(events[0].authorizationVersion, 5)
+  assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 2)
+  assert.equal(calls.filter(call => call.method === 'provider_reply').length, 0)
+})
+
+test('WeCom ingress errors other than 409 keep their original no-retry behavior', async t => {
+  for (const status of [422, 503]) {
+    const { bridge, calls, events, instant, message } = authorizationEpochFixture(t, {
+      initialStatus: 'enabled',
+      onEvent() { throw Object.assign(new Error('request failed'), { status }) },
+    })
+    await bridge.onOnline()
+    const callback = message({ providerMessageId: `unretried-${status}`, receivedAt: instant,
+      occurredAt: instant })
+    if (status === 503) await assert.rejects(bridge.onMessage(callback), { status: 503 })
+    else await bridge.onMessage(callback)
+    assert.equal(events.length, 1)
+    assert.equal(calls.filter(call => call.method === 'GET' && call.path.endsWith('/state')).length, 1)
+  }
 })
 
 test('same live subscription re-reports after authorization version changes and caches the confirmed version', async t => {
@@ -136,6 +390,112 @@ test('same live subscription re-reports after authorization version changes and 
   ])
   assert.equal(serverState.status, 'disabled', '在线状态报告不会自动启用连接')
   assert.equal(serverState.gatewayState, 'online')
+})
+
+test('a pending WeCom revocation survives an offline restart and waits for credential cleanup', async t => {
+  let instant = Date.parse('2026-12-17T06:00:00.000Z')
+  let cleanupAttempts = 0
+  const stateReports = []
+  const client = {
+    async request(method, path, body) {
+      assert.ok(path.endsWith('/state'))
+      if (method === 'GET') return { status: 200, data: { authorizationVersion: 8, status: 'revoking' } }
+      stateReports.push(body)
+      return { status: 200, data: { authorizationVersion: 8, status: 'revoked' } }
+    },
+  }
+  const bridge = createLiveDirectBridge({
+    client, channel: 'wecom', connectionId: 'fixture-connection', providerAccountId: 'fixture-bot',
+    senderId: 'fixture-sender', gatewayVersion: 'fixture-gateway', pluginVersion: 'fixture-plugin', now: () => instant,
+    async revokeProvider({ clearCredentials }) {
+      assert.equal(clearCredentials, true)
+      cleanupAttempts++
+      if (cleanupAttempts === 1) throw new Error('temporary credential cleanup failure')
+    },
+  })
+  t.after(() => bridge.stop())
+
+  await bridge.onOffline()
+  await bridge.onOnline()
+  assert.deepEqual(stateReports, [])
+  assert.equal(cleanupAttempts, 1)
+
+  instant += 10_000
+  await bridge.onOffline()
+  assert.equal(cleanupAttempts, 2)
+  assert.deepEqual(stateReports, [{
+    authorizationVersion: 8, providerAccountId: 'fixture-bot', gatewayVersion: 'fixture-gateway',
+    pluginVersion: 'fixture-plugin', observedState: 'revocation_confirmed', capabilities: {},
+  }])
+})
+
+test('a retained WeCom configuration skips credential cleanup but still confirms revocation', async t => {
+  const stateReports = []
+  const revocationCalls = []
+  let status = 'revoking'
+  const client = {
+    async request(method, path, body) {
+      assert.ok(path.endsWith('/state'))
+      if (method === 'GET') {
+        return { status: 200, data: {
+          authorizationVersion: 9,
+          status,
+          retainLocalConfiguration: true,
+        } }
+      }
+      stateReports.push(body)
+      status = 'revoked'
+      return { status: 200, data: { authorizationVersion: 9, status } }
+    },
+  }
+  const bridge = createLiveDirectBridge({
+    client, channel: 'wecom', connectionId: 'retained-connection', providerAccountId: 'retained-bot',
+    senderId: 'retained-sender', gatewayVersion: 'test-gateway', pluginVersion: 'test-plugin',
+    async revokeProvider(options) { revocationCalls.push(options) },
+  })
+  t.after(() => bridge.stop())
+
+  await bridge.onOffline()
+
+  assert.deepEqual(revocationCalls, [{ clearCredentials: false }])
+  assert.deepEqual(stateReports, [{
+    authorizationVersion: 9,
+    providerAccountId: 'retained-bot',
+    gatewayVersion: 'test-gateway',
+    pluginVersion: 'test-plugin',
+    observedState: 'revocation_confirmed',
+    capabilities: {},
+  }])
+})
+
+test('an already confirmed WeCom revocation never clears retained local credentials', async t => {
+  const revocationCalls = []
+  const stateReports = []
+  const client = {
+    async request(method, path) {
+      assert.ok(path.endsWith('/state'))
+      if (method === 'GET') {
+        return { status: 200, data: {
+          authorizationVersion: 10,
+          status: 'revoked',
+          retainLocalConfiguration: true,
+        } }
+      }
+      stateReports.push(method)
+      return { status: 200, data: { authorizationVersion: 10, status: 'revoked' } }
+    },
+  }
+  const bridge = createLiveDirectBridge({
+    client, channel: 'wecom', connectionId: 'confirmed-connection', providerAccountId: 'confirmed-bot',
+    senderId: 'confirmed-sender', gatewayVersion: 'test-gateway', pluginVersion: 'test-plugin',
+    async revokeProvider(options) { revocationCalls.push(options) },
+  })
+  t.after(() => bridge.stop())
+
+  await bridge.onOffline()
+
+  assert.deepEqual(revocationCalls, [{ clearCredentials: false }])
+  assert.deepEqual(stateReports, [])
 })
 
 test('personal WeChat rejects undated and old messages and preserves the provider timestamp', async t => {

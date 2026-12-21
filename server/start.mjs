@@ -4,6 +4,7 @@ import { loadBridgeKeys } from './bridge/auth.mjs'
 import { ensureInitialWorkspace } from './local/bootstrap.mjs'
 import { localConfig, LOOPBACK, openDataDirectory, StartupError } from './local/directory.mjs'
 import { buildLocalWeb, createLocalHttp } from './local/http.mjs'
+import { createLocalWeComCredentialsWriter } from './local/wecom-config.mjs'
 import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
 import { inWriteTransaction, openSQLite } from './storage/sqlite.mjs'
 
@@ -51,7 +52,7 @@ async function start() {
     const check = () => initialized.get(version)
     // Verify we can open a business write transaction before reporting ready.
     if (!inWriteTransaction(db, check)) throw new MaintenanceError('无法确认数据库初始化状态。')
-    access = createAccessServices(db, { bridgeKeys })
+    access = createAccessServices(db, { bridgeKeys, writeWeComCredentials: createLocalWeComCredentialsWriter() })
     probe = check
     signal.throwIfAborted()
 

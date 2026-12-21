@@ -1,26 +1,38 @@
 import { createBridgeService } from '../bridge/service.mjs'
+import { resolveBridgeConnectionIds } from '../bridge/wecom-scope.mjs'
 import { createItemService } from '../core/items.mjs'
 import { createMessageService } from '../core/messages.mjs'
 import { createConversationQueryService } from '../core/conversation-queries.mjs'
 import { createDisclosureService } from '../core/disclosures.mjs'
 import { createChannelIncidentService } from './channel-incidents.mjs'
 import { createConnectionService } from './connections.mjs'
+import { createWecomBindingService } from './wecom-bindings.mjs'
 import { createConversationService } from './conversations.mjs'
 import { createSessionService } from './sessions.mjs'
 import { createAccessStore } from './store.mjs'
 import { createWorkspaceService } from './workspaces.mjs'
 
-export function createAccessServices(db, { now = Date.now, bridgeKeys = new Map() } = {}) {
+export function createAccessServices(db, { now = Date.now, bridgeKeys = new Map(), writeWeComCredentials } = {}) {
   const store = createAccessStore(db, now)
   const workspaces = createWorkspaceService(db, { ...store, now })
   const dependencies = { ...store, requireMember: workspaces.requireMember, now }
   const messages = createMessageService(db, dependencies)
   const items = createItemService(db, { ...dependencies, messages })
   const conversations = createConversationService(db, dependencies)
+  const wecomBindings = createWecomBindingService(db, {
+    ...dependencies,
+    recordVerifiedReferences: conversations.recordVerifiedReferences,
+    bridgeDigest: store.bridgeDigest,
+    bridgeKeys,
+    writeWeComCredentials,
+  })
   const connections = createConnectionService(db, {
     ...dependencies,
     recordVerifiedReferences: conversations.recordVerifiedReferences,
-    isBridgeConfigured: connectionId => [...bridgeKeys.values()].some(key => key.connectionIds.has(connectionId)),
+    isBridgeConfigured: connectionId => [...bridgeKeys.values()]
+      .some(key => resolveBridgeConnectionIds(db, key.connectionIds).has(connectionId)),
+    isEnrollmentStaged: wecomBindings.isStaged,
+    isWeComCredentialSavePending: wecomBindings.isCredentialSavePending,
   })
   const conversationQueries = createConversationQueryService(db, { conversations, now })
   const channelIncidents = createChannelIncidentService(db, dependencies)
@@ -28,6 +40,7 @@ export function createAccessServices(db, { now = Date.now, bridgeKeys = new Map(
     sessions: createSessionService(db),
     workspaces,
     connections,
+    wecomBindings,
     conversations,
     conversationQueries,
     messages,
@@ -35,6 +48,6 @@ export function createAccessServices(db, { now = Date.now, bridgeKeys = new Map(
     disclosures: createDisclosureService(db, { ...dependencies, items, messages, conversations }),
     channelIncidents,
     bridge: createBridgeService(db, { connections, channelIncidents, messages, conversationQueries,
-      bridgeDigest: store.bridgeDigest, keys: bridgeKeys, now }),
+      wecomBindings, resolveBridgeConnectionIds, bridgeDigest: store.bridgeDigest, keys: bridgeKeys, now }),
   }
 }

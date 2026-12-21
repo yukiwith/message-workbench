@@ -148,6 +148,7 @@ export function startWeComTransport({
   let connected = false
   let subscription = null
   let stopped = false
+  let disconnected = false
   const listeners = []
 
   function listen(eventName, handler) {
@@ -182,7 +183,9 @@ export function startWeComTransport({
   listen('disconnected', reason => markOffline(reason || 'disconnected'))
   listen('reconnecting', () => markOffline('reconnecting'))
   listen('event.disconnected_event', () => markOffline('server_disconnected'))
-  listen('error', reportError)
+  listen('error', error => {
+    if (!stopped) reportError(error)
+  })
   listen('message.text', frame => {
     const activeSubscription = subscription
     if (stopped || !activeSubscription) return
@@ -224,20 +227,27 @@ export function startWeComTransport({
   })
 
   function stop() {
-    if (stopped) return
-    markOffline('transport_stopped')
-    stopped = true
-    const removeListener = typeof client.off === 'function'
-      ? client.off.bind(client)
-      : client.removeListener?.bind(client)
-    if (removeListener) {
-      for (const [eventName, handler] of listeners) removeListener(eventName, handler)
+    if (disconnected) return true
+    if (!stopped) {
+      stopped = true
+      markOffline('transport_stopped')
+      const removeListener = typeof client.off === 'function'
+        ? client.off.bind(client)
+        : client.removeListener?.bind(client)
+      if (removeListener) {
+        // The SDK can emit an error asynchronously when terminating a connecting socket.
+        for (const [eventName, handler] of listeners) {
+          if (eventName !== 'error') removeListener(eventName, handler)
+        }
+      }
     }
     try {
       client.disconnect()
+      disconnected = client.isConnected !== true
     } catch (error) {
       reportError(error)
     }
+    return disconnected
   }
 
   try {

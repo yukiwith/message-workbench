@@ -3,10 +3,13 @@
 
   const baseModel = window.P3Model;
   const baseChannels = window.P3Channels;
-  const storageKey = 'message-workbench.p3.wecom-admin-draft.v1';
+  const reconnectFlow = new URLSearchParams(window.location.search).get('flow') === 'wecom-reconnect';
+  const storageKey = reconnectFlow
+    ? 'message-workbench.p3.wecom-reconnect-draft.v2'
+    : 'message-workbench.p3.wecom-admin-draft.v1';
   const groupRoute = 'registered-groups';
   const permissionFormId = 'draft-group-permissions';
-  const loginTitle = '管理员登录 · 消息工作台原型';
+  const loginTitle = reconnectFlow ? '管理员登录 · 企微连接恢复原型草案' : '管理员登录 · 消息工作台原型';
   const account = { username: 'demo-admin', password: 'workbench-demo' };
   const permissions = [
     { key: 'allowIntake', column: '收件', label: '允许收件', help: '接收群成员主动 @ 机器人提交的消息。' },
@@ -32,7 +35,21 @@
     const state = baseModel.create();
     const release = state.workspaces.find((space) => space.id === 'release');
     const releaseConnection = release.connections.find((connection) => connection.id === 'wecom');
-    releaseConnection.status = 'disabled';
+    releaseConnection.status = reconnectFlow ? 'connected' : 'disabled';
+    if (reconnectFlow) {
+      releaseConnection.recordId = 'DEMO-WECOM-001';
+      release.connections.find((connection) => connection.id === 'wechat').status = 'connected';
+      state.wecomReconnectDemo = {
+        currentRecordId: releaseConnection.recordId,
+        nextRecordNumber: 2,
+        phase: 'active',
+        authorizationVersion: 1,
+        gatewayReportedVersion: 1,
+        gatewayOnline: true,
+        onlineReportAt: null,
+        senderMappedUser: '林宁',
+      };
+    }
     const testGroup = releaseConnection.sessions.find((session) => session.type === 'group');
     Object.assign(testGroup, { allowIntake: true, allowQuery: false, allowReply: false });
 
@@ -45,7 +62,12 @@
   function loadDraft() {
     try {
       const saved = JSON.parse(window.localStorage.getItem(storageKey));
-      if (Array.isArray(saved?.workspaces) && saved.workspaces.some((space) => space.id === 'release')) return saved;
+      const hasReleaseWorkspace = Array.isArray(saved?.workspaces)
+        && saved.workspaces.some((space) => space.id === 'release');
+      const hasReconnectState = !reconnectFlow || Boolean(saved?.wecomReconnectDemo);
+      if (hasReleaseWorkspace && hasReconnectState) {
+        return saved;
+      }
     } catch {
       // The offline walkthrough also works when browser storage is unavailable.
     }
@@ -117,6 +139,18 @@
   document.addEventListener('DOMContentLoaded', () => {
     if (workbench.hidden) document.title = loginTitle;
   });
+
+  if (reconnectFlow) {
+    const storyTitle = document.getElementById('draft-login-story-title');
+    const storyDescription = document.querySelector('.draft-login-story-description');
+    const storyFooter = document.querySelector('.draft-login-story-footer');
+    const sidebarLabel = document.querySelector('.sidebar-foot > span:last-of-type');
+    if (storyTitle) storyTitle.textContent = '企微连接恢复';
+    if (storyDescription) storyDescription.textContent = '离线演示重新绑定，以及停用后等待 Gateway 在线恢复。';
+    if (storyFooter) storyFooter.innerHTML = '原型确认版 <span aria-hidden="true">·</span> 离线演示';
+    if (sidebarLabel) sidebarLabel.innerHTML = '原型确认版 <small>企微连接恢复 · 离线演示</small>';
+    document.title = loginTitle;
+  }
 
   function registeredConnection(ctx) {
     const connection = ctx.model.workspace(ctx.state).connections.find((item) => item.id === 'wecom');

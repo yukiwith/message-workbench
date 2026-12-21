@@ -11,8 +11,10 @@ const gatewayStates = new Set(['bound', 'online', 'offline', 'expired', 'revocat
 const selectConnection = `
   SELECT id, workspace_id, channel, label, status, provider_account_id,
          capabilities_json, version, authorization_version,
-         gateway_state, gateway_version, gateway_plugin_version, intake_authorized_at,
-         revoke_operation_id, revoke_started_at, revoke_requested_by, updated_at
+         gateway_state, gateway_version, gateway_plugin_version, gateway_observed_at,
+         gateway_reported_authorization_version, intake_authorized_at,
+         (SELECT phase FROM wecom_bindings wb WHERE wb.connection_id = connections.id) AS wecom_binding_phase,
+         revoke_operation_id, revoke_started_at, revoke_requested_by, retain_local_configuration, updated_at
   FROM connections
 `
 
@@ -46,7 +48,7 @@ function normalizeProviderAccountId(providerAccountId) {
   return providerAccountId
 }
 
-function normalizeCapabilities(capabilities) {
+export function normalizeCapabilities(capabilities) {
   if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) {
     invalidInput('capabilities 须为对象。')
   }
@@ -74,7 +76,18 @@ function readGatewayVersion(value, field) {
 }
 
 function bridgeState(row) {
-  return { connectionId: row.id, status: row.status, authorizationVersion: row.authorization_version }
+  const state = {
+    connectionId: row.id,
+    status: row.status,
+    authorizationVersion: row.authorization_version,
+  }
+  if (row.retain_local_configuration === 1) state.retainLocalConfiguration = true
+  if (row.channel === 'wecom' && row.status === 'enabled' && row.gateway_state === 'online'
+      && Number.isSafeInteger(row.intake_authorized_at) && row.intake_authorized_at > 0) {
+    // Permission and capability changes can advance the epoch without a new enable action.
+    state.intakeAuthorizedAt = new Date(Math.max(row.intake_authorized_at, row.updated_at)).toISOString()
+  }
+  return state
 }
 
 function authorizationChanged() {
@@ -95,6 +108,11 @@ function connectionView(row) {
     version: row.version,
     authorizationVersion: row.authorization_version,
     capabilities: JSON.parse(row.capabilities_json),
+    ...(row.retain_local_configuration === 1 ? { retainLocalConfiguration: true } : {}),
+    bindingRequired: row.channel === 'wecom' && ['binding_pending', 'disabled'].includes(row.status)
+      && (row.provider_account_id === null
+        || (row.wecom_binding_phase !== null && row.wecom_binding_phase !== undefined
+          && row.wecom_binding_phase !== 'authorized')),
     updatedAt: new Date(row.updated_at).toISOString(),
   }
   if (row.revoke_operation_id) view.operationId = row.revoke_operation_id
@@ -125,6 +143,8 @@ export function createConnectionService(db, {
   recordAudit,
   recordVerifiedReferences,
   isBridgeConfigured = () => false,
+  isEnrollmentStaged = () => false,
+  isWeComCredentialSavePending = () => false,
   now = Date.now,
 }) {
   if (typeof requireMember !== 'function'
@@ -147,7 +167,10 @@ export function createConnectionService(db, {
     UPDATE connections
     SET status = ?, version = version + 1, authorization_version = authorization_version + 1,
         revoke_operation_id = ?, revoke_started_at = ?, revoke_requested_by = ?,
+        retain_local_configuration = CASE WHEN ? = 1 THEN ? ELSE retain_local_configuration END,
         gateway_state = CASE WHEN ? = 'enabled' THEN gateway_state ELSE NULL END,
+        gateway_observed_at = CASE WHEN ? = 'enabled' THEN gateway_observed_at ELSE NULL END,
+        gateway_reported_authorization_version = CASE WHEN ? = 'enabled' THEN gateway_reported_authorization_version ELSE NULL END,
         intake_authorized_at = ?, updated_at = ?
     WHERE id = ? AND workspace_id = ? AND version = ?
   `)
@@ -169,15 +192,38 @@ export function createConnectionService(db, {
     JOIN users u ON u.id = m.user_id
     WHERE sm.workspace_id = ? AND sm.connection_id = ? AND m.status = 'active' AND u.status = 'active' LIMIT 1
   `)
+  function readinessFor(workspaceId, connectionId) {
+    const current = requireConnection(db, workspaceId, connectionId)
+    const capabilities = JSON.parse(current.capabilities_json)
+    const groupAllowed = current.channel === 'wecom' && activeCapability(capabilities, 'group')
+    const timestamp = now()
+    const gatewayOnline = current.gateway_state === 'online'
+      && Number.isSafeInteger(current.gateway_reported_authorization_version)
+      && current.gateway_reported_authorization_version <= current.authorization_version
+      && Number.isSafeInteger(current.gateway_observed_at)
+      && timestamp >= current.gateway_observed_at
+      && timestamp - current.gateway_observed_at <= 12_000
+    const intakeAuthorized = activeCapability(capabilities, 'intake')
+      && Boolean(hasIntakeConversation.get(workspaceId, connectionId, Number(groupAllowed)))
+    const senderMapped = Boolean(hasMappedMember.get(workspaceId, connectionId))
+    const canEnable = current.status === 'disabled'
+      && isBridgeConfigured(connectionId)
+      && !isEnrollmentStaged(connectionId)
+      && Boolean(current.provider_account_id)
+      && gatewayOnline && intakeAuthorized && senderMapped
+    return { connection: connectionView(current), gatewayOnline, intakeAuthorized, senderMapped, canEnable }
+  }
   const persistObservation = db.prepare(`
     UPDATE connections
     SET provider_account_id = ?, capabilities_json = ?, status = ?, gateway_state = ?, gateway_version = ?,
-        gateway_plugin_version = ?, intake_authorized_at = ?, authorization_version = ?, version = version + 1, updated_at = ?
+        gateway_plugin_version = ?, gateway_observed_at = ?, gateway_reported_authorization_version = ?,
+        intake_authorized_at = ?, authorization_version = ?, version = version + 1, updated_at = ?
     WHERE id = ?
   `)
   const finishRevocation = db.prepare(`
     UPDATE connections SET status = 'revoked', gateway_state = 'revocation_confirmed',
-      gateway_version = ?, gateway_plugin_version = ?, version = version + 1, updated_at = ? WHERE id = ?
+      gateway_version = ?, gateway_plugin_version = ?, gateway_observed_at = NULL,
+      gateway_reported_authorization_version = NULL, version = version + 1, updated_at = ? WHERE id = ?
   `)
 
   function verifyBinding(connectionId, { authorizationVersion, providerAccountId, capabilities, conversations, senders }, report) {
@@ -207,6 +253,9 @@ export function createConnectionService(db, {
         }
 
         if (current.status === 'revoked' || current.status === 'revoking') throw authorizationChanged()
+        if (report && current.channel === 'wecom' && isEnrollmentStaged(connectionId)) {
+          throw new ApiError(409, 'BINDING_REQUIRED', '企微连接须通过登记核验流程完成新连接绑定。')
+        }
         const newBinding = current.provider_account_id === null
         if (newBinding) {
           if (!['binding_pending', 'disabled'].includes(current.status) || ['expired', 'offline'].includes(observation)) {
@@ -233,8 +282,14 @@ export function createConnectionService(db, {
         const changed = newBinding || status !== current.status || capabilitiesChanged || versionsChanged
           || observation !== current.gateway_state
         if (changed) {
+          const observedAt = report?.state === 'online' && nextAuthorizationVersion === authorizationVersion ? now() : null
           persistObservation.run(accountId, nextCapabilities, status, observation, gatewayVersion, pluginVersion,
+            observedAt, observedAt === null ? null : authorizationVersion,
             status === 'enabled' ? current.intake_authorized_at : null, nextAuthorizationVersion, now(), connectionId)
+        } else if (report) {
+          const observedAt = report.state === 'online' && current.authorization_version === authorizationVersion ? now() : null
+          db.prepare(`UPDATE connections SET gateway_observed_at = ?, gateway_reported_authorization_version = ? WHERE id = ?`)
+            .run(observedAt, observedAt === null ? null : authorizationVersion, connectionId)
         }
 
         if (conversations !== undefined || senders !== undefined) {
@@ -328,23 +383,49 @@ export function createConnectionService(db, {
     },
 
     change(userId, workspaceId, connectionId, input) {
-      const { expectedVersion, action } = input ?? {}
+      const { expectedVersion, action, retainLocalConfiguration } = input ?? {}
+      const retainChoiceProvided = Object.hasOwn(input ?? {}, 'retainLocalConfiguration')
       requirePositiveVersion(expectedVersion, 'expectedVersion')
       if (!['enable', 'disable', 'revoke'].includes(action)) invalidInput('action 无效。')
+      if (retainChoiceProvided && action !== 'revoke') invalidInput('仅撤回企微连接时可选择保留本机配置。')
+      if (retainChoiceProvided && typeof retainLocalConfiguration !== 'boolean') {
+        invalidInput('retainLocalConfiguration 须为布尔值。')
+      }
 
       return inWriteTransaction(db, () => {
         const membership = requireMember(userId, workspaceId)
         const current = requireConnection(db, workspaceId, connectionId)
         if (!hasConnectionPermission(membership)) throw forbidden()
+        if (isWeComCredentialSavePending(connectionId)) {
+          throw new ApiError(409, 'WECOM_CREDENTIAL_SAVE_PENDING', '本机企微凭据正在保存，请稍后操作。')
+        }
         checkVersion(expectedVersion, current.version)
+
+        if (retainChoiceProvided && current.channel !== 'wecom') {
+          invalidInput('仅企微连接可保留本机机器人配置。')
+        }
+        if (retainLocalConfiguration === true
+            && (!current.provider_account_id
+              || (current.wecom_binding_phase !== null && current.wecom_binding_phase !== undefined
+                && current.wecom_binding_phase !== 'authorized'))) {
+          throw new ApiError(409, 'BINDING_CONFLICT', '只有已有企微授权且不在新绑定核验中的连接可保留本机机器人配置。')
+        }
 
         if (action === 'disable' && current.status === 'disabled') {
           return { view: connectionView(current), statusCode: 200 }
         }
         if (action === 'revoke' && current.status === 'revoked') {
+          if (retainChoiceProvided
+              && retainLocalConfiguration !== (current.retain_local_configuration === 1)) {
+            throw new ApiError(409, 'BINDING_CONFLICT', '连接撤回已完成，不能更改本机配置处理方式。')
+          }
           return { view: connectionView(current), statusCode: 200 }
         }
         if (action === 'revoke' && current.status === 'revoking') {
+          if (retainChoiceProvided
+              && retainLocalConfiguration !== (current.retain_local_configuration === 1)) {
+            throw new ApiError(409, 'BINDING_CONFLICT', '连接撤回处理中，不能更改本机配置处理方式。')
+          }
           return { view: connectionView(current), statusCode: 202 }
         }
 
@@ -358,15 +439,10 @@ export function createConnectionService(db, {
         let statusCode = 200
 
         if (action === 'enable') {
-          const capabilities = JSON.parse(current.capabilities_json)
-          const groupAllowed = current.channel === 'wecom' && activeCapability(capabilities, 'group')
-          if (!isBridgeConfigured(connectionId) || !current.provider_account_id || current.gateway_state !== 'online'
-              || !activeCapability(capabilities, 'intake')
-              || !hasIntakeConversation.get(workspaceId, connectionId, Number(groupAllowed))
-              || !hasMappedMember.get(workspaceId, connectionId)) {
+          if (current.status === 'enabled') return { view: connectionView(current), statusCode: 200 }
+          if (!readinessFor(workspaceId, connectionId).canEnable) {
             throw new ApiError(409, 'CAPABILITY_UNAVAILABLE', '启用连接须先核验 Gateway 在线、收件会话和发送者映射。')
           }
-          if (current.status === 'enabled') return { view: connectionView(current), statusCode: 200 }
           if (current.status !== 'disabled') throw authorizationChanged()
           nextStatus = 'enabled'
         } else if (action === 'disable') {
@@ -384,6 +460,10 @@ export function createConnectionService(db, {
           operationId,
           operationId ? timestamp : null,
           operationId ? userId : null,
+          action === 'revoke' ? 1 : 0,
+          retainLocalConfiguration === true ? 1 : 0,
+          nextStatus,
+          nextStatus,
           nextStatus,
           nextStatus === 'enabled' ? timestamp : null,
           timestamp,
@@ -407,6 +487,8 @@ export function createConnectionService(db, {
             previousStatus: current.status,
             status: nextStatus,
             authorizationVersion: current.authorization_version + 1,
+            ...(action === 'revoke' && current.channel === 'wecom'
+              ? { retainLocalConfiguration: retainLocalConfiguration === true } : {}),
           },
         })
 
@@ -434,6 +516,11 @@ export function createConnectionService(db, {
         gatewayVersion: readGatewayVersion(input.gatewayVersion, 'gatewayVersion'),
         pluginVersion: readGatewayVersion(input.pluginVersion, 'pluginVersion'),
       }))
+    },
+
+    readiness(userId, workspaceId, connectionId) {
+      requireMember(userId, workspaceId, { permission: 'connections:manage' })
+      return readinessFor(workspaceId, connectionId)
     },
 
     getRevocation(userId, workspaceId, operationId) {

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { conversationQueryCommand } from '../core/conversation-queries.mjs'
 import { validateMessageText } from '../core/messages.mjs'
-import { isProviderId } from '../core/validation.mjs'
+import { isProviderId, readTimestamp } from '../core/validation.mjs'
 import { weComGroupRoutes } from './wecom-groups.mjs'
 
 const statusIntervalMs = 2_000
 const statusLeaseMs = 6_000
+const statusHeartbeatMs = 4_000
+const revocationRetryMs = 10_000
 const inboundWindowMs = 5 * 60_000
 const replyWindowMs = 10_000
 const maxPendingPerConversation = 8
@@ -36,9 +38,25 @@ function createQuota(eventLimit, queryLimit) {
   }
 }
 
+function authorizedStateTimestamp(data) {
+  if (data?.status !== 'enabled'
+      || !Number.isSafeInteger(data.authorizationVersion) || data.authorizationVersion < 1) return null
+  try {
+    return readTimestamp(data.intakeAuthorizedAt, 'intakeAuthorizedAt')
+  } catch {
+    return null
+  }
+}
+
+function activeCallbackIsFresh(activeSubscription, currentSubscription, stopped, receivedAt, timestamp) {
+  return !stopped && Boolean(activeSubscription) && activeSubscription === currentSubscription
+    && receivedAt >= activeSubscription.startedAt && timestamp >= receivedAt
+    && timestamp - receivedAt <= statusLeaseMs
+}
+
 export function createLiveDirectBridge({
   client, connectionId, channel, providerAccountId, senderId, gatewayVersion, pluginVersion,
-  acceptUndatedLiveWeCom = false, groups = [], verifiedAt = null, record = () => {}, now = Date.now,
+  acceptUndatedLiveWeCom = false, groups = [], verifiedAt = null, revokeProvider, record = () => {}, now = Date.now,
 }) {
   if (!['wecom', 'wechat'].includes(channel) || ![connectionId, providerAccountId, senderId].every(isProviderId)
       || (acceptUndatedLiveWeCom && channel !== 'wecom')) {
@@ -60,9 +78,13 @@ export function createLiveDirectBridge({
   const statePath = `/bridge/v1/connections/${connectionId}/state`
   const title = channel === 'wecom' ? '企微' : '个人微信'
   let subscription = null
+  let offlinePending = false
+  let revocationObserved = false
+  let revocationRetryAt = 0
   let stopped = false
   let state = null
   let reported = null
+  let lastHeartbeatAt = 0
   let refreshQueued = false
   let queue = Promise.resolve()
   const pending = new Map()
@@ -77,23 +99,58 @@ export function createLiveDirectBridge({
     return next
   }
 
+  async function reconcileRevocation(data, startedAt) {
+    revocationObserved = true
+    offlinePending = false
+    subscription = null
+    state = null
+    if (!revokeProvider || stopped || startedAt < revocationRetryAt) return
+
+    revocationRetryAt = startedAt + revocationRetryMs
+    try {
+      await revokeProvider({
+        clearCredentials: data.status === 'revoking' && data.retainLocalConfiguration !== true,
+      })
+      if (data.status === 'revoking') {
+        await Promise.all([...pending.values()].map(lane => lane.tail))
+        const { status, data: confirmed } = await client.request('PUT', statePath, {
+          authorizationVersion: data.authorizationVersion,
+          providerAccountId,
+          gatewayVersion,
+          pluginVersion,
+          observedState: 'revocation_confirmed',
+          capabilities: {},
+        })
+        if (confirmed.status !== 'revoked') throw new Error('工作台尚未确认撤销。')
+        log('gateway_revocation_confirmed', { httpStatus: status })
+      }
+      clearInterval(timer)
+    } catch (error) {
+      log('gateway_revocation_pending', { httpStatus: error.status ?? 0 })
+    }
+  }
+
   async function reconcile() {
     const startedAt = now()
     const observedConnection = subscription
     try {
       let { data } = await client.request('GET', statePath)
-      if (observedConnection !== subscription) return null
       if (['revoked', 'revoking'].includes(data.status)) {
-        state = null
-        return
+        await reconcileRevocation(data, startedAt)
+        return null
       }
-      const observation = subscription ? 'online' : 'offline'
-      const hasVerifiedPeer = Boolean(subscription && verifiedAt !== null)
+      const observation = subscription && !offlinePending ? 'online' : 'offline'
+      if (observedConnection !== subscription && observation === 'online') return null
+      const hasVerifiedPeer = observation === 'online' && verifiedAt !== null
       const canIngest = hasVerifiedPeer && (channel === 'wechat' || acceptUndatedLiveWeCom || groupRoutes.size > 0)
       const observationKey = authorizationVersion =>
         `${String(authorizationVersion)}/${observation}/${String(verifiedAt)}/${canIngest}`
-      if (reported !== observationKey(data.authorizationVersion)
-          && (subscription || !['binding_pending', 'expired'].includes(data.status))) {
+      const currentObservation = observationKey(data.authorizationVersion)
+      const needsObservation = reported !== currentObservation
+          && (subscription || !['binding_pending', 'expired'].includes(data.status))
+      const needsHeartbeat = observation === 'online' && subscription
+        && startedAt - lastHeartbeatAt >= statusHeartbeatMs
+      if (needsObservation || needsHeartbeat) {
         const references = hasVerifiedPeer ? {
           conversations: [
             { providerConversationId: senderId, type: 'direct', displayName: `${title}本人私聊`, verifiedAt },
@@ -111,13 +168,15 @@ export function createLiveDirectBridge({
           pluginVersion,
           observedState: observation,
           capabilities: canIngest ? { ...textCapabilities, group: groupRoutes.size ? 'available' : 'unavailable' } : {},
-          ...references,
+          ...(needsObservation ? references : {}),
         })
         data = result
         reported = observationKey(data.authorizationVersion)
+        lastHeartbeatAt = startedAt
         log('gateway_reported', { observation, httpStatus: status, status: data.status, verifiedPeer: hasVerifiedPeer })
       }
-      state = subscription && verifiedAt !== null && observedConnection === subscription
+      if (observation === 'offline') offlinePending = false
+      state = hasVerifiedPeer && !offlinePending && observedConnection === subscription
         ? { ...data, checkedAt: startedAt, subscription } : null
       return state
     } catch (error) {
@@ -129,7 +188,7 @@ export function createLiveDirectBridge({
   }
 
   const timer = setInterval(() => {
-    if (stopped || !subscription || refreshQueued) return
+    if (stopped || refreshQueued || !(subscription || offlinePending || revokeProvider)) return
     refreshQueued = true
     void serialize(reconcile).finally(() => { refreshQueued = false })
   }, statusIntervalMs)
@@ -179,6 +238,29 @@ export function createLiveDirectBridge({
     return true
   }
 
+  async function readCurrentWeComAuthorization(message, activeSubscription, occurredAt) {
+    if (channel !== 'wecom' || stopped || !activeSubscription || subscription !== activeSubscription
+        || message.receivedAt < activeSubscription.startedAt) return null
+
+    let data
+    try {
+      const response = await client.request('GET', statePath)
+      data = response?.data
+    } catch {
+      return null
+    }
+
+    const checkedAt = now()
+    if (stopped || subscription !== activeSubscription || message.receivedAt < activeSubscription.startedAt
+        || checkedAt < message.receivedAt || checkedAt - message.receivedAt > statusLeaseMs) return null
+
+    const intakeAuthorizedAt = authorizedStateTimestamp(data)
+    if (intakeAuthorizedAt === null || message.receivedAt < intakeAuthorizedAt
+        || (Number.isSafeInteger(occurredAt) && occurredAt < intakeAuthorizedAt)) return null
+
+    return { authorizationVersion: data.authorizationVersion }
+  }
+
   async function processMessage(message, snapshot, activeSubscription, conversation) {
     const { providerSenderId, providerConversationId, providerMessageId, text, occurredAt, receivedAt, reply } = message
     const clock = now()
@@ -201,40 +283,67 @@ export function createLiveDirectBridge({
     if (verifiedAt === null) {
       if (conversation.kind !== 'direct') return
       verifiedAt = new Date(receivedAt).toISOString()
-      await reconcile()
+      if (quotas) void serialize(reconcile)
+      else await reconcile()
       return
     }
 
-    if (snapshot?.status !== 'enabled' || snapshot.subscription !== subscription
-        || receivedAt < snapshot.checkedAt || receivedAt > snapshot.checkedAt + statusLeaseMs) return
+    const snapshotIsCurrent = snapshot?.status === 'enabled' && snapshot.subscription === subscription
+      && receivedAt >= snapshot.checkedAt && receivedAt <= snapshot.checkedAt + statusLeaseMs
+    let authorizationVersion = snapshot?.authorizationVersion
+    if (!snapshotIsCurrent) {
+      if (channel !== 'wecom') return
+      const current = await readCurrentWeComAuthorization(message, activeSubscription,
+        hasSourceTime ? occurredAt : null)
+      if (!current || !activeCallbackIsFresh(activeSubscription, subscription, stopped, receivedAt, now())) return
+      authorizationVersion = current.authorizationVersion
+    }
     if (!reserveQuota(providerConversationId, conversation.kind, clock, text)) return
 
-    const authorizationVersion = snapshot.authorizationVersion
     const replyContextRef = randomUUID()
     const replyContextExpiresAt = receivedAt + replyWindowMs
     const withReply = typeof reply === 'function' && replyContextExpiresAt > now()
+    const eventBody = {
+      version: 1,
+      connectionId,
+      authorizationVersion,
+      providerAccountId,
+      providerConversationId,
+      providerMessageId,
+      providerSenderId,
+      conversationType: conversation.kind,
+      mentionsBot: conversation.kind === 'group',
+      occurredAt: hasSourceTime ? new Date(occurredAt).toISOString() : null,
+      sourceWindowVerified: true,
+      text,
+      ...(withReply ? { replyContextRef, replyContextExpiresAt: new Date(replyContextExpiresAt).toISOString() } : {}),
+    }
     let ingress
     try {
-      ingress = await client.request('POST', '/bridge/v1/events', {
-        version: 1,
-        connectionId,
-        authorizationVersion,
-        providerAccountId,
-        providerConversationId,
-        providerMessageId,
-        providerSenderId,
-        conversationType: conversation.kind,
-        mentionsBot: conversation.kind === 'group',
-        occurredAt: hasSourceTime ? new Date(occurredAt).toISOString() : null,
-        sourceWindowVerified: true,
-        text,
-        ...(withReply ? { replyContextRef, replyContextExpiresAt: new Date(replyContextExpiresAt).toISOString() } : {}),
-      })
+      ingress = await client.request('POST', '/bridge/v1/events', eventBody)
     } catch (error) {
-      log('inbound_failed', { conversationType: conversation.kind, httpStatus: error.status ?? 0 })
-      // A rejected source is final. An unavailable workbench must leave the WeChat cursor uncommitted.
-      if (![400, 409, 413, 422].includes(error.status)) throw error
-      return
+      let ingressError = error
+      if (channel === 'wecom' && error.status === 409 && snapshotIsCurrent) {
+        const current = await readCurrentWeComAuthorization(message, activeSubscription,
+          hasSourceTime ? occurredAt : null)
+        if (current && current.authorizationVersion !== authorizationVersion
+            && activeCallbackIsFresh(activeSubscription, subscription, stopped, receivedAt, now())) {
+          eventBody.authorizationVersion = current.authorizationVersion
+          authorizationVersion = current.authorizationVersion
+          try {
+            ingress = await client.request('POST', '/bridge/v1/events', eventBody)
+            ingressError = null
+          } catch (retryError) {
+            ingressError = retryError
+          }
+        }
+      }
+      if (ingressError) {
+        log('inbound_failed', { conversationType: conversation.kind, httpStatus: ingressError.status ?? 0 })
+        // A rejected source is final. An unavailable workbench must leave the WeChat cursor uncommitted.
+        if (![400, 409, 413, 422].includes(ingressError.status)) throw ingressError
+        return
+      }
     }
     const { status, data } = ingress
     log('inbound_received', { conversationType: conversation.kind, httpStatus: status, disposition: data.disposition,
@@ -271,6 +380,7 @@ export function createLiveDirectBridge({
   }
 
   function onOffline() {
+    offlinePending ||= Boolean(subscription)
     subscription = null
     state = null
     return serialize(reconcile)
@@ -278,7 +388,7 @@ export function createLiveDirectBridge({
 
   return {
     onOnline() {
-      if (stopped || subscription) return queue
+      if (stopped || revocationObserved || subscription) return queue
       subscription = { startedAt: now() }
       return serialize(reconcile)
     },

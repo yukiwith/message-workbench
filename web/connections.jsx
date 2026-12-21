@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRequestKey, listAll, requestJson, workspacePath } from './api.js'
 import { Icon } from './workbench.jsx'
 import { ConnectionGroupsPage } from './connection-groups.jsx'
+import { EnableConnectionDetails, WeComBindingDetails } from './connection-verification.jsx'
 
 const profiles = [
   { channel: 'wecom', label: '企业微信智能机器人', summary: '支持企业微信单聊，以及获准群内由成员主动 @ 的文本提交和会话查询。', trial: 'wecom-dm' },
@@ -38,8 +39,18 @@ function closeManagementMenu(trigger) {
   return menu.querySelector('summary') ?? trigger
 }
 
+function needsWeComBinding(connection) {
+  return connection?.channel === 'wecom' && ['binding_pending', 'disabled'].includes(connection.status)
+    && (connection.status === 'binding_pending' || connection.bindingRequired === true)
+}
+
+function connectionPath(path, connection) {
+  return `${path}/${encodeURIComponent(connection.id)}`
+}
+
 function connectionStatus(connection) {
   if (!connection) return ['未绑定', 'gray']
+  if (needsWeComBinding(connection)) return ['核验中', 'amber']
   if (connection.status === 'enabled'
     && ['intake', 'query'].some(ability => connection.capabilities?.[ability] !== 'available')) {
     return ['部分能力', 'amber']
@@ -174,6 +185,10 @@ function useConnectionRecords(workspaceId, describeError, pollForRevoking = fals
   const path = workspacePath(workspaceId, '/connections')
   const [list, setList] = useState({ loading: true, items: [], error: '' })
   const [reload, setReload] = useState(0)
+  const refresh = useCallback(() => {
+    setList(previous => ({ ...previous, loading: true, error: '' }))
+    setReload(value => value + 1)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -204,14 +219,7 @@ function useConnectionRecords(workspaceId, describeError, pollForRevoking = fals
     }
   }, [path, reload, describeError, pollForRevoking])
 
-  return {
-    list,
-    path,
-    refresh: () => {
-      setList(previous => ({ ...previous, loading: true, error: '' }))
-      setReload(value => value + 1)
-    },
-  }
+  return { list, path, refresh }
 }
 
 export function ConnectionOverview({ workspaceId, describeError }) {
@@ -239,6 +247,7 @@ export function ConnectionOverview({ workspaceId, describeError }) {
 
 export function ChannelsPage({
   workspace,
+  user,
   csrfToken,
   describeError,
   onOpenDemo,
@@ -251,7 +260,11 @@ export function ChannelsPage({
   const [section, setSection] = useState('connections')
   const [pending, setPending] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [revokeRetainLocalConfiguration, setRevokeRetainLocalConfiguration] = useState(false)
   const [feedback, setFeedback] = useState(null)
+  const [dialogProblem, setDialogProblem] = useState('')
+  const [observation, setObservation] = useState(null)
+  const [observationReload, setObservationReload] = useState(0)
   const dialog = useRef(null)
   const recordsTab = useRef(null)
   const channelHeadings = useRef({})
@@ -260,13 +273,17 @@ export function ChannelsPage({
   const previousGroupConnectionId = useRef(groupConnectionId)
   const previousStatuses = useRef(new Map())
   const requestKeys = useRef(new Map())
+  const observationPath = pending?.connection && (pending.action === 'enable' || pending.bindingStarted)
+    ? `${connectionPath(path, pending.connection)}/${pending.action === 'enable' ? 'readiness' : 'wecom-binding'}` : ''
+  const currentObservation = observation?.path === observationPath ? observation : null
+  const verification = currentObservation?.data
 
   useEffect(() => {
     const element = dialog.current
     if (!element) return
     if (pending && !element.open) {
       element.showModal()
-      element.querySelector('.connection-dialog-cancel')?.focus()
+      element.querySelector(pending.action === 'bind' ? '.dialog-close' : '.connection-dialog-cancel')?.focus()
     }
     if (!pending && element.open) {
       element.close()
@@ -276,6 +293,38 @@ export function ChannelsPage({
       else focus?.element?.focus()
     }
   }, [pending])
+
+  useEffect(() => {
+    if (!observationPath) return undefined
+    const controller = new AbortController()
+    let timer
+
+    async function read() {
+      try {
+        const { data } = await requestJson(observationPath, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        if (data.connection?.status === 'enabled' && !busyRef.current) {
+          focusOnClose.current = { channel: data.connection.channel }
+          setPending(null)
+          setFeedback({ tone: 'success', message: `${data.connection.label}已启用。` })
+          refresh()
+          return
+        }
+        setObservation({ path: observationPath, data })
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setObservation({ path: observationPath, error: describeError(error) })
+        if ([401, 403, 404].includes(error.status)) return
+      }
+      timer = window.setTimeout(() => void read(), 1_000)
+    }
+
+    void read()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [observationPath, observationReload, describeError, refresh])
 
   useEffect(() => {
     const previousId = previousGroupConnectionId.current
@@ -317,26 +366,119 @@ export function ChannelsPage({
   function openPending(command, event) {
     if (!manage || busyRef.current || list.loading || list.error) return
     focusOnClose.current = { element: closeManagementMenu(event.currentTarget) }
+    setDialogProblem('')
+    setObservation(null)
+    if (command.action === 'revoke') setRevokeRetainLocalConfiguration(false)
     setPending(command)
+    if (command.action === 'bind') void startWeComBinding(command)
   }
 
-  async function change(command) {
-    if (!manage || busyRef.current || list.loading || list.error || !command) return
+  async function register(profile) {
+    const { channel, label } = profile
+    const key = requestKeys.current.get(channel) || createRequestKey()
+    requestKeys.current.set(channel, key)
+    const { data } = await requestJson(path, { method: 'POST', body: { channel, label }, csrfToken, idempotencyKey: key })
+    requestKeys.current.delete(channel)
+    return data
+  }
+
+  async function startWeComBinding(command) {
     busyRef.current = true
     setBusy(true)
     dismissFeedback()
     try {
-      if (command.profile) {
-        const { channel, label } = command.profile
-        const key = requestKeys.current.get(channel) || createRequestKey()
-        requestKeys.current.set(channel, key)
-        await requestJson(path, { method: 'POST', body: { channel, label }, csrfToken, idempotencyKey: key })
-        requestKeys.current.delete(channel)
+      const connection = command.connection ?? await register(command.profile)
+      focusOnClose.current = { channel: connection.channel }
+      setPending({ ...command, connection })
+      const target = `${connectionPath(path, connection)}/wecom-binding`
+      const { data } = await requestJson(target, {
+        method: 'POST', body: { expectedVersion: connection.version }, csrfToken,
+      })
+      setPending({ ...command, connection: data.connection, bindingStarted: true })
+      setObservation({ path: target, data })
+    } catch (error) {
+      setDialogProblem(describeError(error))
+    } finally {
+      refresh()
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  async function configureWeComCredentials({ connectionId, expectedVersion, botId, secret }) {
+    const connection = pending?.connection
+    const target = connection ? `${connectionPath(path, connection)}/wecom-binding` : ''
+    const activeView = currentObservation?.data
+    if (!manage || busyRef.current || pending?.action !== 'bind' || !pending.bindingStarted
+        || connection?.channel !== 'wecom' || connection.id !== connectionId
+        || observationPath !== target || currentObservation?.path !== target
+        || activeView?.connection?.id !== connectionId || activeView?.phase !== 'awaiting_credentials'
+        || activeView?.canConfigureCredentials !== true || activeView.connection.version !== expectedVersion) {
+      setDialogProblem('本机配置状态已更新，请等待页面重新核验后再保存。')
+      setObservation(null)
+      setObservationReload(value => value + 1)
+      return false
+    }
+
+    busyRef.current = true
+    setBusy(true)
+    dismissFeedback()
+    setDialogProblem('')
+    let saved = false
+    try {
+      await requestJson(`${target}/credentials`, {
+        method: 'POST', body: { expectedVersion, botId, secret }, csrfToken,
+      })
+      saved = true
+      setDialogProblem('')
+    } catch (error) {
+      setDialogProblem(describeError(error))
+    } finally {
+      setObservation(null)
+      setObservationReload(value => value + 1)
+      busyRef.current = false
+      setBusy(false)
+    }
+    return saved
+  }
+
+  async function change(command) {
+    if (!manage || busyRef.current || !command) return
+    const usesVerification = ['enable', 'authorize'].includes(command.action)
+    const usesCurrentWeComConnection = command.action === 'disable' && command.connection?.channel === 'wecom'
+    if (!usesVerification && ((!usesCurrentWeComConnection && list.loading) || list.error)) return
+    busyRef.current = true
+    setBusy(true)
+    dismissFeedback()
+    setDialogProblem('')
+    let close = true
+    try {
+      if (command.action === 'authorize') {
+        await requestJson(`${connectionPath(path, command.connection)}/wecom-binding/authorize`, {
+          method: 'POST', body: { expectedVersion: command.connection.version }, csrfToken,
+        })
+        showFeedback('success', '企微新连接核验和授权已完成。连接现已可用。')
+      } else if (command.profile) {
+        await register(command.profile)
         showFeedback('success', '已登记连接。请在 Gateway 核验授权。')
       } else {
         const { connection, action } = command
-        const { data } = await requestJson(`${path}/${encodeURIComponent(connection.id)}`, {
-          method: 'PATCH', body: { action, expectedVersion: connection.version }, csrfToken,
+        const currentConnection = usesCurrentWeComConnection
+          ? (await requestJson(`${connectionPath(path, connection)}/readiness`)).data.connection
+          : connection
+        if (usesCurrentWeComConnection
+          && (!currentConnection || currentConnection.id !== connection.id
+            || !Number.isSafeInteger(currentConnection.version) || currentConnection.version < 1)) {
+          throw new Error('无法读取企微连接最新状态，请稍后重试。')
+        }
+        const keepWeComConfiguration = action === 'revoke' && connection.channel === 'wecom'
+          && !needsWeComBinding(connection) && revokeRetainLocalConfiguration
+        const { data } = await requestJson(connectionPath(path, connection), {
+          method: 'PATCH', body: {
+            action,
+            expectedVersion: currentConnection.version,
+            ...(keepWeComConfiguration ? { retainLocalConfiguration: true } : {}),
+          }, csrfToken,
         })
         const message = action === 'enable' ? `${data.label || connection.label}已启用。`
           : action === 'revoke' && data.status === 'revoking' ? '撤回鉴权已受理，等待 Gateway 确认。'
@@ -345,11 +487,20 @@ export function ChannelsPage({
         showFeedback('success', message)
       }
     } catch (error) {
-      showFeedback('danger', describeError(error))
+      if (usesVerification) {
+        close = false
+        setDialogProblem(describeError(error))
+        setObservation(null)
+        setObservationReload(value => value + 1)
+      } else {
+        showFeedback('danger', describeError(error))
+      }
     } finally {
-      const channel = command.profile?.channel || command.connection?.channel
-      if (channel) focusOnClose.current = { channel }
-      setPending(null)
+      if (close) {
+        const channel = command.profile?.channel || command.connection?.channel
+        if (channel) focusOnClose.current = { channel }
+        setPending(null)
+      }
       refresh()
       busyRef.current = false
       setBusy(false)
@@ -362,18 +513,25 @@ export function ChannelsPage({
       onClick={event => openPending({ connection, action: 'enable' }, event)}>{actions.enable}</button>
   }
 
+  function bindingButton(connection, className) {
+    return <button type="button" className={className}
+      disabled={busy || list.loading || Boolean(list.error)}
+      onClick={event => openPending({ connection, action: 'bind' }, event)}>查看核验进度</button>
+  }
+
   function renderConnection(connection, isCurrent = false) {
     const actionDisabled = busy || list.loading || Boolean(list.error)
     const canManageConnection = manage && !['revoking', 'revoked'].includes(connection.status)
+    const bindingRequired = needsWeComBinding(connection)
 
     return <div className={`channel-session-row${isCurrent ? ' channel-current-row' : ''}`} key={connection.id}
       data-current={isCurrent ? 'true' : 'false'}>
       <div className={isCurrent ? 'channel-current-copy' : 'channel-session-name connection-row-copy'}>
         <strong>{connection.label}</strong>
-        {isCurrent && <span className="small muted">当前连接</span>}
+        {isCurrent && <span className="small muted">{bindingRequired ? '本次新连接' : '当前连接'}</span>}
         <ConnectionCapabilities connection={connection} showStatus />
       </div>
-      {!isCurrent && manage && connection.channel === 'wecom' && !['revoking', 'revoked'].includes(connection.status)
+      {!isCurrent && manage && connection.channel === 'wecom' && !bindingRequired && !['revoking', 'revoked'].includes(connection.status)
         && <button type="button" className="button secondary compact groups-link"
           data-group-connection-id={connection.id}
           onClick={() => onSelectGroupConnection(connection.id)}>查看已登记群聊</button>}
@@ -381,12 +539,13 @@ export function ChannelsPage({
         <summary className="button quiet compact" aria-label={`管理 ${connection.label}`}>管理</summary>
         <div className={`account-actions panel${isCurrent ? ' channel-current-menu-body' : ''}`}>
           <div className={isCurrent ? 'channel-management-actions' : undefined}>
-            {['enabled', 'binding_pending'].includes(connection.status) && <button type="button" className="button secondary compact"
-              disabled={actionDisabled} onClick={event => {
+            {!bindingRequired && ['enabled', 'binding_pending'].includes(connection.status) && <button type="button" className="button secondary compact"
+              disabled={busy || Boolean(list.error) || (list.loading && connection.channel !== 'wecom')} onClick={event => {
                 closeManagementMenu(event.currentTarget).focus({ preventScroll: true })
                 void change({ connection, action: 'disable' })
               }}>{actions.disable}</button>}
-            {connection.status === 'disabled' && enableButton(connection, 'button primary compact')}
+            {bindingRequired && !isCurrent && bindingButton(connection, 'button primary compact')}
+            {!bindingRequired && connection.status === 'disabled' && enableButton(connection, 'button primary compact')}
             <button type="button" className="button danger compact" disabled={actionDisabled}
               onClick={event => openPending({ connection, action: 'revoke' }, event)}>{actions.revoke}</button>
           </div>
@@ -412,6 +571,7 @@ export function ChannelsPage({
     if (!connection) return revokedCount > 0
       ? { status: 'revoked', text: '授权已撤销，需要重新授权后才能恢复服务。' }
       : { status: 'unbound', text: '尚未绑定，不会接收新消息或提供会话查询。' }
+    if (needsWeComBinding(connection)) return { status: 'unbound', text: '新连接正在核验。核验通过后可确认授权。' }
     if (connection.status === 'binding_pending') return { status: 'unbound', text: '尚未绑定，不会接收新消息或提供会话查询。' }
     if (connection.status === 'disabled') return { status: 'disabled', text: '连接已停用，重新启用后才会接收消息和查询。' }
     if (connection.status === 'expired') return { status: 'expired', text: '授权已过期，需要重新授权。' }
@@ -425,6 +585,23 @@ export function ChannelsPage({
       return { status: 'partial', text }
     }
     return null
+  }
+
+  const isBindingDialog = pending?.action === 'bind'
+  const isEnableDialog = pending?.action === 'enable'
+  const canChooseWeComRetention = pending?.action === 'revoke'
+    && pending.connection?.channel === 'wecom' && !needsWeComBinding(pending.connection)
+  const bindingChecks = verification?.checks
+  const canAuthorize = verification?.phase === 'ready' && bindingChecks?.configured
+    && bindingChecks.gatewayOnline && bindingChecks.directVerified
+  const canConfirm = isBindingDialog ? canAuthorize : isEnableDialog ? verification?.canEnable : true
+  const verificationError = currentObservation?.error || dialogProblem
+
+  function confirmDialog() {
+    if (!canConfirm) return
+    if (isBindingDialog) void change({ action: 'authorize', connection: verification.connection })
+    else if (isEnableDialog) void change({ action: 'enable', connection: verification.connection })
+    else void change(pending)
   }
 
   return <div className="channels-page">
@@ -455,6 +632,7 @@ export function ChannelsPage({
           {profiles.map(profile => {
             const connections = currentConnections(list.items, profile.channel)
             const current = connections[0]
+            const bindingRequired = needsWeComBinding(current)
             const otherConnections = connections.slice(1)
             const revokedCount = revokedConnections.filter(connection => connection.channel === profile.channel).length
             const currentStatusNote = statusNote(current, revokedCount)
@@ -491,17 +669,18 @@ export function ChannelsPage({
               <div className="channel-sessions">
                 <header className="section-head channel-section-head">
                   <div><h3>授权会话</h3></div>
-                  {manage && current?.channel === 'wecom' && <button type="button" className="button secondary compact groups-link"
+                  {manage && current?.channel === 'wecom' && !bindingRequired && <button type="button" className="button secondary compact groups-link"
                     data-group-connection-id={current.id}
                     onClick={() => onSelectGroupConnection(current.id)}>查看已登记群聊</button>}
                 </header>
-                <ConnectionSessions workspaceId={workspace.id} connection={current} canManage={manage}
+                <ConnectionSessions workspaceId={workspace.id} connection={bindingRequired ? null : current} canManage={manage}
                   describeError={describeError} connectionsLoading={list.loading} />
               </div>
               <div className="channel-actions">
                 {manage && !current && <button type="button" className="button primary" disabled={list.loading || Boolean(list.error) || busy}
-                  onClick={event => openPending({ profile }, event)}>登记连接</button>}
-                {manage && current?.status === 'disabled' && enableButton(current, 'button primary')}
+                  onClick={event => openPending(profile.channel === 'wecom' ? { profile, action: 'bind' } : { profile }, event)}>登记连接</button>}
+                {manage && bindingRequired && bindingButton(current, 'button primary')}
+                {manage && !bindingRequired && current?.status === 'disabled' && enableButton(current, 'button primary')}
                 <button type="button" className="button secondary" data-action="channel-try-connection"
                   onClick={() => onOpenDemo('simulator', profile.trial)}>试用会话</button>
               </div>
@@ -555,35 +734,50 @@ export function ChannelsPage({
       onCancel={event => { event.preventDefault(); if (!busyRef.current) setPending(null) }}>
       {pending && <>
         <header className="dialog-head">
-          <div><h2 id="connection-dialog-title">{pending.profile ? '登记渠道连接'
-            : pending.action === 'enable' ? '启用连接？' : '撤回鉴权？'}</h2>
-            {busy && <p className="small muted" role="status">正在提交操作…</p>}
+          <div><h2 id="connection-dialog-title">{isBindingDialog ? '企微绑定核验'
+            : pending.profile ? '登记渠道连接'
+              : isEnableDialog ? (pending.connection.channel === 'wecom' ? '启用企业微信连接' : '启用个人微信连接')
+                : canChooseWeComRetention ? '撤回企业微信鉴权' : '撤回鉴权？'}</h2>
+            {isBindingDialog && <p className="small muted">本机配置、本人私聊和收件授权逐步核验</p>}
+            {isEnableDialog && <p className="small muted">使用当前连接和授权版本核验前置条件</p>}
+            {canChooseWeComRetention && <p className="small muted">企业微信智能机器人</p>}
+            {busy && !isBindingDialog && <p className="small muted" role="status">正在提交操作…</p>}
           </div>
           <button type="button" className="button icon-only dialog-close" aria-label="关闭" disabled={busy}
             onClick={() => setPending(null)}><Icon name="close" /></button>
         </header>
         <div className="dialog-body">
-          <p>{pending.profile
-            ? `为「${pending.profile.label}」生成待绑定连接。后续由 Gateway 核验授权。`
-            : pending.action === 'enable'
-              ? `启用「${pending.connection.label}」需要服务端确认以下三项条件。`
-              : `撤回「${pending.connection.label}」的鉴权后，该连接停止收件与会话查询；撤回完成后，记录会保留在接入记录。`}</p>
-          {pending.action === 'enable' && <div className="channel-enable-check-list" aria-label="启用前置条件">
-            {[
-              'Gateway 已报告在线及收件能力',
-              '至少一个会话已授权收件',
-              '至少一个发送者已映射到活跃成员',
-            ].map(condition => <div className="channel-enable-check-row" data-ready="false" key={condition}>
-              <span>{condition}</span><span className="chip" data-tone="amber">提交时核验</span>
-            </div>)}
-          </div>}
-          {pending.action === 'enable' && <p className="small muted">点击确认后由本机 API 检查条件；任一条件未满足时连接保持停用。</p>}
+          {isBindingDialog ? <WeComBindingDetails key={pending.connection?.id || 'pending-wecom-registration'} connection={pending.connection} progress={verification}
+            user={user} error={verificationError} onConfigureCredentials={configureWeComCredentials} />
+            : isEnableDialog ? <EnableConnectionDetails connection={pending.connection} readiness={verification} error={verificationError} />
+              : canChooseWeComRetention ? <>
+                <p>旧连接停止收发，撤回历史保留在接入记录。请选择本机机器人配置如何处理。</p>
+                <fieldset className="stack" aria-label="本机机器人配置处理方式">
+                  <legend className="sr-only">本机机器人配置处理方式</legend>
+                  <label className="guide-option">
+                    <input type="radio" name="revoke-local-configuration" value="keep"
+                      checked={revokeRetainLocalConfiguration}
+                      onChange={() => setRevokeRetainLocalConfiguration(true)} />
+                    <span><strong>保留本机配置供重新登记</strong><small>撤回工作台连接权限。同一工作区、同一账号和同一机器人可自动复核已核验的本人私聊。</small></span>
+                  </label>
+                  <label className="guide-option">
+                    <input type="radio" name="revoke-local-configuration" value="clear"
+                      checked={!revokeRetainLocalConfiguration}
+                      onChange={() => setRevokeRetainLocalConfiguration(false)} />
+                    <span><strong>同时清除本机机器人凭据</strong><small>随后重新登记时，在工作台绑定窗口填写 Bot ID 和 Secret，再完成本人私聊核验。</small></span>
+                  </label>
+                </fieldset>
+              </> : <p>{pending.profile
+                ? `为「${pending.profile.label}」生成待绑定连接。后续由 Gateway 核验授权。`
+                : `撤回「${pending.connection.label}」的鉴权后，该连接停止收件与会话查询。撤回完成后，记录会保留在接入记录。`}</p>}
         </div>
         <footer className="dialog-footer">
-          <button type="button" className="button quiet connection-dialog-cancel" disabled={busy} onClick={() => setPending(null)}>取消</button>
-          <button id="confirm-connection-action" type="button" className={`button ${pending.profile || pending.action === 'enable' ? 'primary' : 'danger'} connection-dialog-confirm`}
-            disabled={busy || list.loading || Boolean(list.error)} onClick={() => void change(pending)}>
-            {busy ? '正在提交…' : pending.profile ? '确认登记' : pending.action === 'enable' ? '确认启用' : '确认撤回鉴权'}
+          {!isBindingDialog && <button type="button" className="button secondary connection-dialog-cancel" disabled={busy}
+            onClick={() => setPending(null)}>取消</button>}
+          <button id="confirm-connection-action" type="button" className={`button ${pending.profile || isBindingDialog || isEnableDialog ? 'primary' : 'danger'} connection-dialog-confirm`}
+            disabled={!canConfirm || busy || (!isBindingDialog && !isEnableDialog && (list.loading || Boolean(list.error)))}
+            onClick={confirmDialog}>
+            {isBindingDialog ? '确认授权' : busy ? '正在提交…' : pending.profile ? '确认登记' : isEnableDialog ? '确认启用' : '确认撤回鉴权'}
           </button>
         </footer>
       </>}

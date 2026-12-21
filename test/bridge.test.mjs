@@ -68,7 +68,11 @@ async function reservePortNumber() {
   return availablePort
 }
 
-async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = false } = {}) {
+async function createBridgeFixture(t, {
+  port: fixturePort = port,
+  includeWeb = false,
+  writeWeComCredentials,
+} = {}) {
   const fixtureAuthority = `127.0.0.1:${fixturePort}`
   const directory = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-bridge-'))
   const databasePath = path.join(directory, 'workbench.sqlite')
@@ -295,7 +299,11 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     [secretRef]: secret.toString('base64url'),
     [outsideSecretRef]: outsideSecret.toString('base64url'),
   })
-  access = createAccessServices(database, { now: () => clock, bridgeKeys })
+  access = createAccessServices(database, {
+    now: () => clock,
+    bridgeKeys,
+    ...(writeWeComCredentials ? { writeWeComCredentials } : {}),
+  })
   await createApp()
 
   async function listen() {
@@ -308,7 +316,11 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     app = null
     database.close()
     await openDatabase()
-    access = createAccessServices(database, { now: () => clock, bridgeKeys })
+    access = createAccessServices(database, {
+      now: () => clock,
+      bridgeKeys,
+      ...(writeWeComCredentials ? { writeWeComCredentials } : {}),
+    })
     await createApp()
   }
 
@@ -324,6 +336,7 @@ async function createBridgeFixture(t, { port: fixturePort = port, includeWeb = f
     secret,
     outsideSecret,
     request,
+    adminRequest,
     restart,
     reportOnline,
     grantConnectionAccess,
@@ -462,6 +475,7 @@ test('渠道连接页面核验启用、自动收起提示，并保留撤回历�
   fixture.access.connections.change(userId, workspaceId, historical.id, {
     expectedVersion: historical.version, action: 'revoke',
   })
+  await fixture.enableConnection({ includeGroup: true })
   const baseUrl = await fixture.listen()
   const browser = await launchHeadlessChromePage(baseUrl)
   fixture.setBrowser(browser)
@@ -490,80 +504,70 @@ test('渠道连接页面核验启用、自动收起提示，并保留撤回历�
     "document.querySelector('.channels-page .channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]') !== null",
     '渠道连接列表')
 
-  const pendingState = await connection.evaluate(`(() => {
+  const initialState = await connection.evaluate(`(() => {
     const card = document.querySelector('.channel-card[data-channel="wecom"]')
     return {
       text: card?.innerText || '',
       currentRows: card?.querySelectorAll('.channel-session-row[data-current=true]').length,
-      enableButton: Array.from(card?.querySelectorAll('button') || [])
-        .some(button => button.textContent.includes('启用连接')),
+      disableButton: Array.from(card?.querySelectorAll('button') || [])
+        .some(button => button.textContent.includes('停用连接')),
     }
   })()`)
-  assert.match(pendingState.text, /待绑定/u)
-  assert.doesNotMatch(pendingState.text, /先前撤回的企微连接/u)
-  assert.equal(pendingState.currentRows, 1)
-  assert.equal(pendingState.enableButton, false, '待绑定连接不显示启用入口')
-
-  await fixture.reportOnline()
-  const disabledConnection = fixture.access.connections.list(
-    fixture.owner.userId, fixture.owner.workspaceId, {},
-  ).items.find(item => item.id === fixture.connection.id)
-  assert.ok(disabledConnection)
-
-  await connection.command('Page.reload')
-  await waitForBrowserPage(connection,
-    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]')?.innerText.includes('已停用')",
-    'Gateway 在线报告后连接显示已停用')
+  assert.match(initialState.text, /可用/u)
+  assert.doesNotMatch(initialState.text, /待绑定/u)
+  assert.doesNotMatch(initialState.text, /先前撤回的企微连接/u)
+  assert.equal(initialState.currentRows, 1)
+  assert.equal(initialState.disableButton, true, '已绑定连接可停用')
   assert.equal(await connection.evaluate(`(() => {
     const menu = document.querySelector('[data-channel="wecom"] .channel-session-row[data-current=true] details')
     if (!menu) return false
     menu.querySelector('summary').click()
-    return menu.innerText.includes('启用连接') && menu.innerText.includes('撤回鉴权')
-  })()`), true, '停用连接的管理菜单可启用或撤回鉴权')
-  await clickBrowserButtonText(connection, '启用连接')
-  await waitForBrowserPage(connection, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '启用确认弹窗')
-  assert.equal(patchRequests.size, 0, '确认前不发送启用请求')
-  await clickBrowserButtonText(connection, '确认启用')
+    return menu.innerText.includes('停用连接') && menu.innerText.includes('撤回鉴权')
+  })()`), true, '已绑定连接的管理菜单提供停用与撤回鉴权')
+  await clickBrowserButtonText(connection, '停用连接')
   await waitForBrowserPage(connection,
-    "document.querySelector('#channel-feedback')?.textContent.includes('启用连接须先核验 Gateway 在线、收件会话和发送者映射')",
-    '缺少授权时显示启用失败')
-
-  assert.equal(patchRequests.size, 1, '页面仅发送一次启用 PATCH')
-  const deniedPatch = [...patchRequests.values()][0]
-  assert.equal(deniedPatch.status, 409, '服务端按授权前置条件拒绝启用')
-  assert.deepEqual(JSON.parse(deniedPatch.request.postData), {
-    action: 'enable',
-    expectedVersion: disabledConnection.version,
+    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]')?.innerText.includes('已停用')",
+    '已绑定连接停用')
+  const disabledConnection = fixture.access.connections.list(userId, workspaceId, {}).items
+    .find(item => item.id === fixture.connection.id)
+  assert.ok(disabledConnection)
+  const onlineAfterDisable = await fixture.request('PUT', fixture.statePath(fixture.connection.id), {
+    authorizationVersion: disabledConnection.authorizationVersion,
+    gatewayVersion: 'synthetic-gateway-1',
+    pluginVersion: 'synthetic-wecom-1',
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'online',
+    capabilities: {
+      intake: 'available', query: 'available', reply: 'available',
+      group: 'available', media: 'unavailable', proactive: 'unavailable',
+    },
+    conversations: [
+      { providerConversationId: 'synthetic-direct-conversation', type: 'direct', displayName: '合成私聊', verifiedAt: timestamp },
+      { providerConversationId: 'synthetic-group-conversation', type: 'group', displayName: '合成授权群', verifiedAt: timestamp },
+    ],
+    senders: [{ providerSenderId: 'synthetic-sender', displayName: '合成发送者', verifiedAt: timestamp }],
   })
-  const deniedHeaders = Object.fromEntries(Object.entries(deniedPatch.request.headers)
-    .map(([name, value]) => [name.toLowerCase(), value]))
-  assert.ok(deniedHeaders['x-workbench-csrf'], '页面 PATCH 携带登录会话的 CSRF 令牌')
-  assert.equal(await connection.evaluate("document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('已停用')"), true,
-    '前置条件失败后连接仍为已停用')
-  await waitForBrowserPage(connection,
-    "!document.querySelector('#channel-feedback')?.textContent.trim()",
-    '失败提示自动收起', 8_000)
-
-  const authorizedConnection = fixture.grantConnectionAccess()
-  assert.ok(authorizedConnection)
-
+  assert.equal(onlineAfterDisable.statusCode, 200, onlineAfterDisable.body)
   await connection.command('Page.reload')
   await waitForBrowserPage(connection,
     "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]')?.innerText.includes('已停用')",
-    '页面重新读取会话和发送者授权后的连接版本')
+    'Gateway 使用停用后的授权版本重新报告在线')
   await clickBrowserButtonText(connection, '启用连接')
-  await waitForBrowserPage(connection, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '重新启用确认弹窗')
+  await waitForBrowserPage(connection, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '启用确认弹窗')
+  assert.equal(await connection.evaluate('document.querySelector("dialog[open] #confirm-connection-action")?.disabled'), false,
+    'Gateway 在线且会话与发送者授权保留后确认启用可用')
+  assert.equal(patchRequests.size, 1, '停用提交后、确认启用前尚无启用 PATCH')
   await clickBrowserButtonText(connection, '确认启用')
   await waitForBrowserPage(connection,
     "document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('可查询')"
       + " && document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('可收件')",
     '启用后连接展示收件与查询能力')
-  assert.equal(patchRequests.size, 2, '页面授权完成后再次提交启用 PATCH')
-  const enabledPatch = [...patchRequests.values()][1]
+  assert.equal(patchRequests.size, 2, '页面只提交一次停用和一次启用 PATCH')
+  const enabledPatch = [...patchRequests.values()].find(entry => JSON.parse(entry.request.postData).action === 'enable')
   assert.equal(enabledPatch.status, 200, '服务端启用成功')
   assert.deepEqual(JSON.parse(enabledPatch.request.postData), {
     action: 'enable',
-    expectedVersion: authorizedConnection.version,
+    expectedVersion: disabledConnection.version + 1,
   })
   const pageState = await connection.evaluate(`(() => {
     const card = document.querySelector('.channel-card[data-channel="wecom"]')
@@ -599,11 +603,36 @@ test('渠道连接页面核验启用、自动收起提示，并保留撤回历�
   assert.equal(await connection.evaluate(openManagement), true)
   await clickBrowserButtonText(connection, '撤回鉴权')
   await waitForBrowserPage(connection, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '撤回鉴权确认弹窗')
+  const revokeOptions = await connection.evaluate(`(() => ({
+    clearChecked: document.querySelector('input[name="revoke-local-configuration"][value="clear"]')?.checked ?? false,
+    keepText: document.querySelector('label:has(input[value="keep"])')?.innerText || '',
+    clearText: document.querySelector('label:has(input[value="clear"])')?.innerText || '',
+  }))()`)
+  assert.equal(revokeOptions.clearChecked, true, '撤回默认选择清除本机凭据')
+  assert.match(revokeOptions.keepText, /保留本机配置供重新登记/u)
+  assert.match(revokeOptions.keepText, /同一工作区、同一账号和同一机器人/u)
+  assert.match(revokeOptions.clearText, /同时清除本机机器人凭据/u)
+  const revokeExpectedVersion = fixture.access.connections.list(userId, workspaceId, {}).items
+    .find(item => item.id === fixture.connection.id).version
+  assert.equal(await connection.evaluate(`(() => {
+    const keep = document.querySelector('input[name="revoke-local-configuration"][value="keep"]')
+    keep?.click()
+    return keep?.checked === true
+  })()`), true, '显式选择保留配置')
   await clickBrowserButtonText(connection, '确认撤回鉴权')
   await waitForBrowserPage(connection,
     "document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('撤销中')",
     '已绑定连接显示等待 Gateway 确认撤回')
+  const revokePatch = [...patchRequests.values()].find(entry => JSON.parse(entry.request.postData ?? '{}').action === 'revoke')
+  assert.ok(revokePatch)
+  assert.equal(revokePatch.status, 202, '保留配置的撤回请求已受理')
+  assert.deepEqual(JSON.parse(revokePatch.request.postData), {
+    action: 'revoke',
+    expectedVersion: revokeExpectedVersion,
+    retainLocalConfiguration: true,
+  })
   const revoking = fixture.access.connections.list(userId, workspaceId, {}).items.find(item => item.id === fixture.connection.id)
+  assert.equal(revoking.retainLocalConfiguration, true, '连接撤回状态记录保留本机配置选择')
   const confirmed = await fixture.request('PUT', fixture.statePath(), {
     authorizationVersion: revoking.authorizationVersion,
     providerAccountId: 'synthetic-provider-account',
@@ -638,6 +667,718 @@ test('渠道连接页面核验启用、自动收起提示，并保留撤回历�
   })()`), true)
   await waitForBrowserPage(connection, "document.querySelector('.channel-card[data-channel=\"wecom\"]') !== null", '窄屏连接页')
   assert.equal(await connection.evaluate(fitsViewport), true, '窄屏连接卡片没有横向溢出')
+})
+
+test('企微撤回后新登记自动完成绑定核验，且停用后等待新在线版本再启用', {
+  timeout: 180_000,
+  skip: process.env.MESSAGE_WORKBENCH_CHROME_E2E !== '1' || process.platform !== 'win32'
+    ? '需在 Windows 设置 MESSAGE_WORKBENCH_CHROME_E2E=1 后运行隔离 Chrome 页面验收'
+    : false,
+}, async t => {
+  const credentialWrites = []
+  const fixture = await createBridgeFixture(t, {
+    port: await reservePortNumber(),
+    includeWeb: true,
+    writeWeComCredentials: async credentials => {
+      credentialWrites.push({ botId: credentials.botId, secret: credentials.secret })
+    },
+  })
+  const { access, owner, database, connection: oldConnection } = fixture
+  await fixture.enableConnection({ includeGroup: true })
+
+  const oldConversations = access.conversations.listConversations(
+    owner.userId, owner.workspaceId, oldConnection.id, {},
+  ).items
+  assert.deepEqual(oldConversations.map(row => row.type).sort(), ['direct', 'group'])
+  const readConversationRows = connectionId => database.prepare(`
+    SELECT id, provider_conversation_id AS providerConversationId, type,
+      allow_intake AS allowIntake, allow_query AS allowQuery, allow_reply AS allowReply
+    FROM conversation_access WHERE connection_id = ? ORDER BY provider_conversation_id
+  `).all(connectionId)
+  const readSenderRows = connectionId => database.prepare(`
+    SELECT provider_sender_id AS providerSenderId, member_user_id AS memberUserId
+    FROM sender_mappings WHERE connection_id = ? ORDER BY provider_sender_id
+  `).all(connectionId).map(row => ({
+    providerSenderId: row.providerSenderId,
+    memberUserId: row.memberUserId,
+  }))
+  const oldPermissionViews = oldConversations.map(({ id, type, allowIntake, allowQuery, allowReply }) => ({
+    id, type, allowIntake, allowQuery, allowReply,
+  }))
+  const oldConversationRows = readConversationRows(oldConnection.id)
+  for (const index of [1, 2]) {
+    const ingress = await fixture.request('POST', eventPath, fixture.event(
+      `synthetic-old-session-${index}`,
+      `保留的旧私聊历史 ${index}`,
+    ))
+    assert.equal(ingress.statusCode, 201, ingress.body)
+  }
+  const oldMessageCount = database.prepare(
+    'SELECT count(*) AS total FROM raw_messages WHERE connection_id = ?',
+  ).get(oldConnection.id).total
+  assert.equal(oldMessageCount, 2)
+  const wechatBefore = access.connections.list(owner.userId, owner.workspaceId, {}).items
+    .find(item => item.id === fixture.outsideConnection.id)
+  assert.ok(wechatBefore)
+
+  const baseUrl = await fixture.listen()
+  const browser = await launchHeadlessChromePage(baseUrl)
+  fixture.setBrowser(browser)
+  const { connection: page } = browser
+  const workspaceConnectionsPath = `/api/v1/workspaces/${owner.workspaceId}/connections`
+  const pageRequests = new Map()
+  page.on('Network.requestWillBeSent', event => {
+    const requestUrl = new URL(event.request.url)
+    if (!requestUrl.pathname.startsWith(workspaceConnectionsPath)) return
+    pageRequests.set(event.requestId, {
+      method: event.request.method,
+      path: requestUrl.pathname,
+      postData: event.request.postData ?? null,
+      status: null,
+    })
+  })
+  page.on('Network.responseReceived', event => {
+    const request = pageRequests.get(event.requestId)
+    if (request) request.status = event.response.status
+  })
+
+  async function eventually(read, label, timeoutMs = 15_000) {
+    const deadline = Date.now() + timeoutMs
+    let value
+    while (Date.now() < deadline) {
+      value = await read()
+      if (value) return value
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    throw new Error(`等待失败：${label}。last=${JSON.stringify(value)}`)
+  }
+
+  async function listConnections() {
+    const response = await fixture.adminRequest('GET', workspaceConnectionsPath)
+    assert.equal(response.statusCode, 200, response.body)
+    return response.json().items
+  }
+
+  const webConnectionPath = connectionId => `${workspaceConnectionsPath}/${encodeURIComponent(connectionId)}`
+  const bridgeBindingPath = connectionId => `/bridge/v1/connections/${encodeURIComponent(connectionId)}/wecom-binding`
+  const bindingCapabilities = {
+    intake: 'available',
+    query: 'available',
+    reply: 'available',
+    group: 'unavailable',
+    media: 'unavailable',
+    proactive: 'unavailable',
+  }
+  const fitsViewport = 'document.documentElement.scrollWidth <= window.innerWidth'
+
+  await waitForBrowserPage(page, "document.querySelector('#login-username') !== null", '登录表单')
+  await setBrowserInput(page, '#login-username', fixture.adminUsername)
+  await setBrowserInput(page, '#login-password', fixture.adminPassword)
+  await clickBrowserButtonText(page, '登录')
+  await waitForBrowserPage(page, "document.querySelector('#workspace-picker') !== null", '管理员工作区')
+  await clickBrowserButtonText(page, '渠道连接')
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]') !== null",
+    '企微与个人微信连接卡片')
+  await page.command('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+  })
+  await waitForBrowserPage(page, 'window.innerWidth === 390', '390px 窄屏')
+  assert.equal(await page.evaluate(fitsViewport), true, '流程开始前页面不横向溢出')
+
+  const oldLatest = (await listConnections()).find(item => item.id === oldConnection.id)
+  assert.equal(oldLatest.status, 'enabled')
+  const oldAuthorizationVersion = oldLatest.authorizationVersion
+  assert.equal(await page.evaluate(`(() => {
+    const summary = document.querySelector('[data-channel="wecom"] .channel-session-row[data-current=true] details summary')
+    if (!summary) return false
+    summary.click()
+    return true
+  })()`), true)
+  await clickBrowserButtonText(page, '撤回鉴权')
+  await waitForBrowserPage(page, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '撤回确认弹窗')
+  assert.equal(await page.evaluate(`document.querySelector('input[name="revoke-local-configuration"][value="clear"]')?.checked`), true,
+    '默认撤回选择清除配置')
+  await clickBrowserButtonText(page, '确认撤回鉴权')
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('撤销中')",
+    '撤回请求已受理')
+  const fullClearRevoke = await eventually(() => [...pageRequests.values()].find(request =>
+    request.method === 'PATCH' && request.path === webConnectionPath(oldConnection.id)
+      && JSON.parse(request.postData ?? '{}').action === 'revoke' && request.status === 202),
+  '默认清除选项按原撤回请求提交')
+  assert.deepEqual(JSON.parse(fullClearRevoke.postData), {
+    action: 'revoke',
+    expectedVersion: oldLatest.version,
+  })
+  const revoking = (await listConnections()).find(item => item.id === oldConnection.id)
+  assert.equal(revoking.status, 'revoking')
+  const revokeConfirmation = await fixture.request('PUT', fixture.statePath(oldConnection.id), {
+    authorizationVersion: revoking.authorizationVersion,
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'revocation_confirmed',
+    gatewayVersion: 'synthetic-gateway-1',
+    pluginVersion: 'synthetic-wecom-1',
+    capabilities: {},
+  })
+  assert.equal(revokeConfirmation.statusCode, 200, revokeConfirmation.body)
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]') !== null"
+      + " && !document.querySelector('[data-channel=\"wecom\"] .channel-session-row')",
+    '撤回确认后当前企微连接移除')
+
+  const oldSignedStateBeforeScopeMove = await fixture.request('GET', fixture.statePath(oldConnection.id))
+  assert.equal(oldSignedStateBeforeScopeMove.statusCode, 200, oldSignedStateBeforeScopeMove.body)
+  assert.equal(oldSignedStateBeforeScopeMove.json().status, 'revoked')
+  const staleOldReportBeforeScopeMove = await fixture.request('PUT', fixture.statePath(oldConnection.id), {
+    authorizationVersion: oldAuthorizationVersion,
+    gatewayVersion: 'synthetic-gateway-1',
+    pluginVersion: 'synthetic-wecom-1',
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'online',
+    capabilities: {},
+  })
+  assert.equal(staleOldReportBeforeScopeMove.statusCode, 409, staleOldReportBeforeScopeMove.body,
+    'scope 切换前旧 ID 仅能读取已撤销状态，过期授权版本不能上报')
+
+  await clickBrowserButtonText(page, '登记连接')
+  await waitForBrowserPage(page,
+    'document.querySelector("dialog[open] #confirm-connection-action") !== null',
+    '单击登记即打开自动核验弹窗')
+  const registration = await eventually(() => [...pageRequests.values()].find(request =>
+    request.method === 'POST' && request.path === workspaceConnectionsPath && request.status === 201), '企微登记请求成功')
+  assert.deepEqual(JSON.parse(registration.postData), {
+    channel: 'wecom',
+    label: '企业微信智能机器人',
+  })
+  const freshConnection = await eventually(async () => (await listConnections()).find(item =>
+    item.channel === 'wecom' && item.id !== oldConnection.id && item.status !== 'revoked'), '取得新企微连接 ID')
+  assert.notEqual(freshConnection.id, oldConnection.id, '重新登记生成独立的新连接 ID')
+  assert.equal(freshConnection.status, 'binding_pending')
+  const freshWebPath = webConnectionPath(freshConnection.id)
+  const freshBindingPath = `${freshWebPath}/wecom-binding`
+  const freshReadinessPath = `${freshWebPath}/readiness`
+  await eventually(() => [...pageRequests.values()].find(request =>
+    request.method === 'POST' && request.path === freshBindingPath && request.status >= 200 && request.status < 300),
+  '登记后页面自动启动绑定核验')
+  const registerDialog = await page.evaluate(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    const confirm = dialog?.querySelector('#confirm-connection-action')
+    const wecomCard = document.querySelector('.channel-card[data-channel="wecom"]')
+    const visibleActions = Array.from(dialog?.querySelectorAll('button') || [])
+      .filter(button => button.getClientRects().length).map(button => button.textContent.trim())
+    return {
+      open: Boolean(dialog),
+      confirmText: confirm?.textContent.trim() || '',
+      confirmDisabled: confirm?.disabled ?? null,
+      cardText: wecomCard?.innerText || '',
+      dialogText: dialog?.innerText || '',
+      visibleActions,
+    }
+  })()`)
+  assert.equal(registerDialog.open, true)
+  assert.equal(registerDialog.confirmText, '确认授权')
+  assert.equal(registerDialog.confirmDisabled, true, '全部自动核验通过前不能授权')
+  assert.doesNotMatch(registerDialog.cardText, /待绑定/u, '登记核验过程中不把连接留在可见待绑定状态')
+  assert.doesNotMatch(registerDialog.dialogText, /开始核验|开始绑定|确认登记|继续/u, '绑定核验不需要手动开始或确认登记')
+  assert.equal(registerDialog.visibleActions.filter(label => label === '确认授权').length, 1,
+    '核验弹窗只有一个最终授权动作')
+  assert.equal(await page.evaluate(fitsViewport), true, '待核验弹窗没有窄屏横向溢出')
+  const dialogBounds = await page.evaluate(`(() => {
+    const dialog = document.querySelector('dialog[open]')
+    const confirm = dialog?.querySelector('#confirm-connection-action')
+    const bounds = dialog?.getBoundingClientRect()
+    const actionBounds = confirm?.getBoundingClientRect()
+    return {
+      dialogInside: Boolean(bounds && bounds.left >= 0 && bounds.right <= innerWidth),
+      actionVisible: Boolean(actionBounds && actionBounds.height > 0),
+    }
+  })()`)
+  assert.deepEqual(dialogBounds, { dialogInside: true, actionVisible: true }, '窄屏核验弹窗与确认入口可见可操作')
+
+  const initialReadiness = await fixture.adminRequest('GET', freshReadinessPath)
+  assert.equal(initialReadiness.statusCode, 200, initialReadiness.body)
+  assert.equal(initialReadiness.json().gatewayOnline, false)
+  assert.equal(initialReadiness.json().canEnable, false)
+
+  const signedBinding = await eventually(async () => {
+    const response = await fixture.request('GET', bridgeBindingPath(freshConnection.id))
+    return response.statusCode === 200 ? response : null
+  }, '新 ID 自动获得 Gateway 签名路由范围')
+  const oldSignedStateAfterScopeMove = await fixture.request('GET', fixture.statePath(oldConnection.id))
+  assert.equal(oldSignedStateAfterScopeMove.statusCode, 404, oldSignedStateAfterScopeMove.body)
+  const oldReportAfterScopeMove = await fixture.request('PUT', fixture.statePath(oldConnection.id), {
+    authorizationVersion: revoking.authorizationVersion,
+    gatewayVersion: 'synthetic-gateway-1',
+    pluginVersion: 'synthetic-wecom-1',
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'online',
+    capabilities: {},
+  })
+  assert.equal(oldReportAfterScopeMove.statusCode, 404, oldReportAfterScopeMove.body,
+    'scope 切换后旧 ID 的签名 GET/PUT 均为 404')
+  const initialBindingVersion = signedBinding.json().authorizationVersion
+  assert.ok(Number.isSafeInteger(initialBindingVersion) && initialBindingVersion > 0)
+  const awaitingCredentials = await fixture.request('PUT', bridgeBindingPath(freshConnection.id), {
+    authorizationVersion: initialBindingVersion,
+    state: 'awaiting_credentials',
+  })
+  assert.equal(awaitingCredentials.statusCode, 200, awaitingCredentials.body)
+  assert.equal(awaitingCredentials.json().phase, 'awaiting_credentials')
+  const awaitingCredentialView = await fixture.adminRequest('GET', freshBindingPath)
+  assert.equal(awaitingCredentialView.statusCode, 200, awaitingCredentialView.body)
+  assert.equal(awaitingCredentialView.json().canConfigureCredentials, true,
+    '完整清理后的同一机器人由本机管理员在绑定窗口录入凭据')
+  await waitForBrowserPage(page,
+    "document.querySelector('#wecom-bot-id') !== null && document.querySelector('#wecom-bot-secret') !== null",
+    '本机企微凭据表单显示')
+
+  await page.command('Emulation.setDeviceMetricsOverride', {
+    width: 1365, height: 900, deviceScaleFactor: 1, mobile: false,
+  })
+  await waitForBrowserPage(page, 'window.innerWidth === 1365', '1365px 桌面视口')
+  assert.equal(await page.evaluate(fitsViewport), true, '1365px 凭据表单没有横向溢出')
+  const desktopCredentialForm = await page.evaluate(`(() => {
+    const form = document.querySelector('.wecom-credentials')
+    const botId = form?.querySelector('#wecom-bot-id')
+    const secret = form?.querySelector('#wecom-bot-secret')
+    const label = secret?.closest('label')
+    const formStyle = form && getComputedStyle(form)
+    const labelStyle = label && getComputedStyle(label)
+    return {
+      form: Boolean(form),
+      secretType: secret?.type || '',
+      padding: formStyle?.padding || '',
+      borderRadius: formStyle?.borderRadius || '',
+      labelGap: labelStyle?.gap || '',
+      labelWeight: labelStyle?.fontWeight || '',
+      botLabel: botId?.closest('label')?.innerText.trim() || '',
+      secretLabel: label?.innerText.trim() || '',
+    }
+  })()`)
+  assert.deepEqual(desktopCredentialForm, {
+    form: true,
+    secretType: 'password',
+    padding: '14px',
+    borderRadius: '8px',
+    labelGap: '5px',
+    labelWeight: '650',
+    botLabel: 'Bot ID',
+    secretLabel: 'Secret',
+  }, '1365px 凭据录入项及密码遮罩符合已确认原型')
+  await page.command('Emulation.setDeviceMetricsOverride', {
+    width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+  })
+  await waitForBrowserPage(page, 'window.innerWidth === 390', '390px 窄屏凭据录入')
+  assert.equal(await page.evaluate(fitsViewport), true, '390px 凭据表单没有横向溢出')
+  const narrowCredentialForm = await page.evaluate(`(() => {
+    const form = document.querySelector('.wecom-credentials')
+    const rect = form?.getBoundingClientRect()
+    return { present: Boolean(form && rect), inside: Boolean(rect && rect.left >= 0 && rect.right <= innerWidth) }
+  })()`)
+  assert.deepEqual(narrowCredentialForm, { present: true, inside: true }, '390px 凭据表单完整可见')
+
+  const syntheticBotId = 'synthetic-provider-account'
+  const syntheticSecret = 'synthetic-secret-🧪'
+  await setBrowserInput(page, '#wecom-bot-id', syntheticBotId)
+  await setBrowserInput(page, '#wecom-bot-secret', syntheticSecret)
+  assert.equal(await page.evaluate(`(() => {
+    const secret = document.querySelector('#wecom-bot-secret')
+    return secret?.type === 'password' && secret.value === ${JSON.stringify(syntheticSecret)}
+      && !document.querySelector('dialog[open]')?.innerText.includes(${JSON.stringify(syntheticSecret)})
+  })()`), true, '仅表单密码框持有合成 Secret，正文保持遮罩')
+  await clickBrowserButtonText(page, '保存配置')
+  const credentialSaveRequest = await eventually(() => [...pageRequests.values()].find(request =>
+    request.method === 'POST' && request.path === `${freshBindingPath}/credentials`
+      && request.status === 200), '工作台提交本机企微凭据')
+  assert.deepEqual(JSON.parse(credentialSaveRequest.postData), {
+    expectedVersion: awaitingCredentialView.json().connection.version,
+    botId: syntheticBotId,
+    secret: syntheticSecret,
+  }, '仅按当前核验版本提交用户明确输入的凭据')
+  assert.deepEqual(credentialWrites, [{ botId: syntheticBotId, secret: syntheticSecret }],
+    '合成配置写入器仅收到本测试构造的 Bot ID 和 Secret')
+  await waitForBrowserPage(page,
+    "document.querySelector('#wecom-bot-id') === null && document.querySelector('#wecom-bot-secret') === null",
+    '保存完成后同步清除凭据输入框')
+  const savedBinding = await fixture.adminRequest('GET', freshBindingPath)
+  assert.equal(savedBinding.statusCode, 200, savedBinding.body)
+  assert.equal(savedBinding.json().phase, 'connecting', '保存后等待实时桥接读取新配置')
+  assert.equal(savedBinding.json().canConfigureCredentials, undefined,
+    '保存成功且桥接仍在连接时不重复显示录入表单')
+  assert.equal(database.prepare('SELECT provider_account_id FROM connections WHERE id = ?')
+    .get(freshConnection.id).provider_account_id, syntheticBotId)
+  assert.equal(savedBinding.json().connection.version, awaitingCredentialView.json().connection.version + 1,
+    '凭据写入为后续桥接建立新的并发版本')
+
+  const onlineReport = await fixture.request('PUT', bridgeBindingPath(freshConnection.id), {
+    authorizationVersion: initialBindingVersion,
+    state: 'online',
+    providerAccountId: 'synthetic-provider-account',
+    gatewayVersion: 'synthetic-gateway-2',
+    pluginVersion: 'synthetic-wecom-2',
+    capabilities: bindingCapabilities,
+  })
+  assert.equal(onlineReport.statusCode, 200, onlineReport.body)
+  const afterGateway = await fixture.adminRequest('GET', freshBindingPath)
+  assert.equal(afterGateway.statusCode, 200, afterGateway.body)
+  assert.equal(afterGateway.json().checks.configured, true)
+  assert.equal(afterGateway.json().checks.gatewayOnline, true)
+  assert.equal(afterGateway.json().checks.directVerified, false)
+  const gatewayStateAfterOnline = await fixture.request('GET', bridgeBindingPath(freshConnection.id))
+  assert.equal(gatewayStateAfterOnline.statusCode, 200, gatewayStateAfterOnline.body)
+  const challengeCode = gatewayStateAfterOnline.json().challenge?.code
+  assert.equal(typeof challengeCode, 'string')
+  assert.ok(challengeCode.startsWith('WB-'), '使用正式绑定协议生成的高熵核验码')
+  assert.equal(afterGateway.json().challenge?.code, challengeCode, '工作台和 Gateway 持有相同核验码')
+  const proofVersion = gatewayStateAfterOnline.json().authorizationVersion
+  await waitForBrowserPage(page,
+    `document.querySelector('#wecom-binding-challenge')?.textContent.includes(${JSON.stringify(challengeCode)})`,
+    '核验码显示在登记弹窗')
+  assert.equal(await page.evaluate('document.querySelector("#confirm-connection-action")?.disabled'), true,
+    '缺少本人私聊核验时仍不能授权')
+
+  const privateConversationId = 'synthetic-rebind-self'
+  const proof = await fixture.request('POST', `${bridgeBindingPath(freshConnection.id)}/proof`, {
+    authorizationVersion: proofVersion,
+    providerAccountId: 'synthetic-provider-account',
+    providerSenderId: privateConversationId,
+    providerConversationId: privateConversationId,
+    providerMessageId: 'synthetic-rebind-proof-message',
+    challengeCode,
+  })
+  assert.equal(proof.statusCode, 200, proof.body)
+  const afterProof = await fixture.adminRequest('GET', freshBindingPath)
+  assert.equal(afterProof.statusCode, 200, afterProof.body)
+  assert.equal(afterProof.json().phase, 'ready')
+  assert.equal(afterProof.json().checks.configured, true)
+  assert.equal(afterProof.json().checks.gatewayOnline, true)
+  assert.equal(afterProof.json().checks.directVerified, true)
+  assert.ok(afterProof.json().verifiedSender)
+  const readyReadiness = await fixture.adminRequest('GET', freshReadinessPath)
+  assert.equal(readyReadiness.statusCode, 200, readyReadiness.body)
+  await waitForBrowserPage(page,
+    'document.querySelector("#confirm-connection-action")?.disabled === false',
+    '本机配置、在线状态和本人私聊映射均核验通过')
+  assert.equal(await page.evaluate(fitsViewport), true, '核验完成弹窗没有窄屏横向溢出')
+  assert.equal(await page.evaluate('document.querySelector("#confirm-connection-action")?.textContent.trim()'),
+    '确认授权')
+
+  const beforeAuthorize = (await listConnections()).find(item => item.id === freshConnection.id)
+  await clickBrowserButtonText(page, '确认授权')
+  await waitForBrowserPage(page,
+    "!document.querySelector('dialog[open]')"
+      + " && document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('可用')",
+    '单击确认授权后连接直接启用')
+  const authorizeRequests = [...pageRequests.values()].filter(request =>
+    request.method === 'POST' && request.path === `${freshBindingPath}/authorize`)
+  assert.equal(authorizeRequests.length, 1, '最终授权只提交一次')
+  assert.equal(authorizeRequests[0].status, 200)
+  assert.deepEqual(JSON.parse(authorizeRequests[0].postData), { expectedVersion: beforeAuthorize.version })
+  assert.equal([...pageRequests.values()].filter(request =>
+    request.method === 'PATCH' && request.path === `${freshWebPath}`
+      && JSON.parse(request.postData ?? '{}').action === 'enable').length, 0,
+  '确认授权一次提交即启用，不再额外请求普通启用')
+
+  let authorizedConnection = (await listConnections()).find(item => item.id === freshConnection.id)
+  assert.equal(authorizedConnection.status, 'enabled')
+  const enabledHeartbeat = await fixture.request('PUT', fixture.statePath(freshConnection.id), {
+    authorizationVersion: authorizedConnection.authorizationVersion,
+    gatewayVersion: 'synthetic-gateway-2',
+    pluginVersion: 'synthetic-wecom-2',
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'online',
+    capabilities: bindingCapabilities,
+  })
+  assert.equal(enabledHeartbeat.statusCode, 200, enabledHeartbeat.body)
+  authorizedConnection = (await listConnections()).find(item => item.id === freshConnection.id)
+  const authorizedReadiness = await fixture.adminRequest('GET', freshReadinessPath)
+  assert.equal(authorizedReadiness.statusCode, 200, authorizedReadiness.body)
+  assert.equal(authorizedReadiness.json().gatewayOnline, true)
+  assert.equal(authorizedReadiness.json().intakeAuthorized, true)
+  assert.equal(authorizedReadiness.json().senderMapped, true)
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]')?.innerText.includes('可用')",
+    '确认授权后的企微连接列表完成读取')
+  const settledConnectionListReads = [...pageRequests.values()].filter(request =>
+    request.method === 'GET' && request.path === workspaceConnectionsPath && request.status === 200).length
+  const renderedVersion = authorizedConnection.version
+  const changedCapabilities = { ...bindingCapabilities, media: 'conditional' }
+  const gatewayReferenceRefresh = await fixture.request('PUT', fixture.statePath(freshConnection.id), {
+    authorizationVersion: authorizedConnection.authorizationVersion,
+    gatewayVersion: 'synthetic-gateway-2',
+    pluginVersion: 'synthetic-wecom-2',
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'online',
+    capabilities: changedCapabilities,
+  })
+  assert.equal(gatewayReferenceRefresh.statusCode, 200, gatewayReferenceRefresh.body)
+  authorizedConnection = (await listConnections()).find(item => item.id === freshConnection.id)
+  assert.equal(authorizedConnection.status, 'enabled', '可选能力变化不会停用仍可收件的连接')
+  assert.ok(authorizedConnection.version > renderedVersion, '签名 Gateway 状态变化会更新连接版本')
+  assert.ok(authorizedConnection.authorizationVersion > enabledHeartbeat.json().authorizationVersion,
+    '签名 Gateway 状态变化使用新授权版本')
+  assert.equal([...pageRequests.values()].filter(request =>
+    request.method === 'GET' && request.path === workspaceConnectionsPath && request.status === 200).length,
+  settledConnectionListReads, '签名状态变化后浏览器仍保留已渲染的旧版本，没有先刷新连接列表')
+  const enabledAuthorizationVersion = authorizedConnection.authorizationVersion
+  const newConversations = () => access.conversations.listConversations(
+    owner.userId, owner.workspaceId, freshConnection.id, {},
+  ).items
+  const newSenders = () => access.conversations.listSenders(
+    owner.userId, owner.workspaceId, freshConnection.id, {},
+  ).items
+  const newConversationState = () => newConversations().map(({ id, type, allowIntake, allowQuery, allowReply }) => ({
+    id, type, allowIntake, allowQuery, allowReply,
+  }))
+  const newSenderState = () => newSenders().map(({ senderRef, memberUserId }) => ({ senderRef, memberUserId }))
+  const authorizedPermissions = newConversationState()
+  assert.equal(authorizedPermissions.length, 1, '新连接只登记核验过的一个私聊会话')
+  assert.equal(authorizedPermissions[0].type, 'direct')
+  assert.equal(authorizedPermissions[0].allowIntake, true, '本人私聊授权已开启收件')
+  assert.equal(authorizedPermissions[0].allowQuery, true, '本人私聊授权已开启查询')
+  assert.equal(authorizedPermissions[0].allowReply, true, '本人私聊授权已开启回复')
+  assert.deepEqual(readConversationRows(freshConnection.id).map(({ providerConversationId, type }) => ({ providerConversationId, type })), [
+    { providerConversationId: privateConversationId, type: 'direct' },
+  ], '新连接只继承本次核验的本人私聊，不带旧群聊 ID')
+  const authorizedSenderState = newSenderState()
+  assert.equal(authorizedSenderState.length, 1)
+  assert.equal(authorizedSenderState[0].memberUserId, owner.userId, '核验的本人发送者映射到当前管理员账号')
+  assert.deepEqual(readSenderRows(freshConnection.id), [{ providerSenderId: privateConversationId, memberUserId: owner.userId }],
+    '本人发送者平台标识与私聊会话一致')
+  assert.deepEqual(oldPermissionViews, access.conversations.listConversations(
+    owner.userId, owner.workspaceId, oldConnection.id, {},
+  ).items.map(({ id, type, allowIntake, allowQuery, allowReply }) => ({
+    id, type, allowIntake, allowQuery, allowReply,
+  })), '旧连接会话 ACL 继续保留')
+  assert.deepEqual(oldConversationRows, readConversationRows(oldConnection.id), '旧连接平台会话标识及 ACL 历史继续保留')
+  assert.equal(await page.evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('[data-channel="wecom"] button'))
+      .find(candidate => candidate.textContent.includes('停用连接'))
+    return Boolean(button && !button.disabled)
+  })()`), true, '连接列表已读取后停用操作可用')
+
+  assert.equal(await page.evaluate(`(() => {
+    const summary = document.querySelector('[data-channel="wecom"] .channel-session-row[data-current=true] details summary')
+    if (!summary) return false
+    summary.click()
+    return true
+  })()`), true)
+  await clickBrowserButtonText(page, '停用连接')
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]')?.innerText.includes('已停用')",
+    '已绑定的新企微连接停用')
+  const disableRequests = [...pageRequests.values()].filter(request =>
+    request.method === 'PATCH' && request.path === freshWebPath && JSON.parse(request.postData ?? '{}').action === 'disable')
+  assert.equal(disableRequests.length, 1, '一次停用动作只提交一个 PATCH')
+  const disableRequest = disableRequests[0]
+  assert.ok(disableRequest)
+  assert.equal(disableRequest.status, 200, '一次停用请求使用最新 Gateway 连接版本成功')
+  assert.deepEqual(JSON.parse(disableRequest.postData), {
+    action: 'disable',
+    expectedVersion: authorizedConnection.version,
+  })
+  const disableRequestIndex = [...pageRequests.values()].indexOf(disableRequest)
+  const readinessReads = [...pageRequests.values()].slice(0, disableRequestIndex).filter(request =>
+    request.method === 'GET' && request.path === freshReadinessPath && request.status === 200)
+  assert.equal(readinessReads.length, 1, '停用 PATCH 前只读取一次同一连接的最新状态')
+  authorizedConnection = (await listConnections()).find(item => item.id === freshConnection.id)
+  assert.equal(authorizedConnection.status, 'disabled')
+  const readyToReenable = await fixture.adminRequest('GET', freshReadinessPath)
+  assert.equal(readyToReenable.statusCode, 200, readyToReenable.body)
+  assert.equal(readyToReenable.json().gatewayOnline, false)
+  assert.equal(readyToReenable.json().canEnable, false)
+
+  await clickBrowserButtonText(page, '启用连接')
+  await waitForBrowserPage(page, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '重新启用弹窗')
+  await waitForBrowserPage(page, 'document.querySelector("#confirm-connection-action")?.disabled === true',
+    'Gateway 尚未重新在线时确认启用禁用')
+  assert.equal(await page.evaluate(fitsViewport), true, '窄屏重新启用弹窗没有横向溢出')
+  const signedStateAfterDisable = await fixture.request('GET', fixture.statePath(freshConnection.id))
+  assert.equal(signedStateAfterDisable.statusCode, 200, signedStateAfterDisable.body)
+  const currentAuthorizationVersion = signedStateAfterDisable.json().authorizationVersion
+  assert.ok(currentAuthorizationVersion > enabledAuthorizationVersion,
+    '停用使上一授权版本失效')
+  const onlineBody = {
+    observedState: 'online',
+    providerAccountId: 'synthetic-provider-account',
+    gatewayVersion: 'synthetic-gateway-2',
+    pluginVersion: 'synthetic-wecom-2',
+    capabilities: changedCapabilities,
+  }
+  const staleOnline = await fixture.request('PUT', fixture.statePath(freshConnection.id), {
+    ...onlineBody,
+    authorizationVersion: enabledAuthorizationVersion,
+  })
+  assert.equal(staleOnline.statusCode, 409, staleOnline.body, '停用前旧授权版本的在线报告被拒绝')
+  const currentOnline = await fixture.request('PUT', fixture.statePath(freshConnection.id), {
+    ...onlineBody,
+    authorizationVersion: currentAuthorizationVersion,
+  })
+  assert.equal(currentOnline.statusCode, 200, currentOnline.body)
+  const readyAgain = await fixture.adminRequest('GET', freshReadinessPath)
+  assert.equal(readyAgain.statusCode, 200, readyAgain.body)
+  assert.equal(readyAgain.json().gatewayOnline, true)
+  assert.equal(readyAgain.json().intakeAuthorized, true)
+  assert.equal(readyAgain.json().senderMapped, true)
+  assert.equal(readyAgain.json().canEnable, true)
+  await waitForBrowserPage(page,
+    'document.querySelector("#confirm-connection-action")?.disabled === false',
+    '收到当前授权版本在线报告后确认启用点亮')
+  await clickBrowserButtonText(page, '确认启用')
+  await waitForBrowserPage(page,
+    "!document.querySelector('dialog[open]')"
+      + " && document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('可用')",
+    '当前授权版本在线并完成本人映射后重新启用')
+  const reenablePatches = [...pageRequests.values()].filter(request =>
+    request.method === 'PATCH' && request.path === freshWebPath)
+  assert.equal(reenablePatches.length, 2, '新连接只经历一次停用和一次重新启用 PATCH')
+  assert.deepEqual(reenablePatches.map(request => JSON.parse(request.postData).action), ['disable', 'enable'])
+  assert.ok(reenablePatches.every(request => request.status === 200))
+  assert.deepEqual(newConversationState(), authorizedPermissions, '重新启用保留同一私聊会话及原权限')
+  assert.deepEqual(newSenderState(), authorizedSenderState, '重新启用保留原本人发送者映射')
+  assert.equal(database.prepare('SELECT count(*) AS total FROM raw_messages WHERE connection_id = ?')
+    .get(oldConnection.id).total, oldMessageCount, '新授权不会清除旧连接的消息历史')
+  assert.equal((await listConnections()).find(item => item.id === oldConnection.id).status, 'revoked')
+  const wechatAfter = (await listConnections()).find(item => item.id === fixture.outsideConnection.id)
+  assert.deepEqual(
+    [wechatAfter.status, wechatAfter.version, wechatAfter.authorizationVersion, wechatAfter.providerAccountId],
+    [wechatBefore.status, wechatBefore.version, wechatBefore.authorizationVersion, wechatBefore.providerAccountId],
+    '企微撤回、登记及启停不会改动个人微信连接',
+  )
+
+  assert.equal(await page.evaluate(`(() => {
+    const summary = document.querySelector('[data-channel="wecom"] .channel-session-row[data-current=true] details summary')
+    if (!summary) return false
+    summary.click()
+    return true
+  })()`), true, '已完成本人核验的新连接仍可管理')
+  await clickBrowserButtonText(page, '撤回鉴权')
+  await waitForBrowserPage(page, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '保留配置的撤回确认弹窗')
+  assert.equal(await page.evaluate(`document.querySelector('input[name="revoke-local-configuration"][value="clear"]')?.checked`), true,
+    '再次撤回仍默认清除配置')
+  assert.equal(await page.evaluate(`(() => {
+    const keep = document.querySelector('input[name="revoke-local-configuration"][value="keep"]')
+    keep?.click()
+    return keep?.checked === true
+  })()`), true, '同一机器人重登记流程显式保留凭据')
+  const beforeKeepRevoke = (await listConnections()).find(item => item.id === freshConnection.id)
+  await clickBrowserButtonText(page, '确认撤回鉴权')
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('撤销中')",
+    '保留本机配置的撤回已受理')
+  const keepRevokeRequest = await eventually(() => [...pageRequests.values()].find(request =>
+    request.method === 'PATCH' && request.path === freshWebPath
+      && JSON.parse(request.postData ?? '{}').action === 'revoke' && request.status === 202),
+  '保留配置选项提交')
+  assert.deepEqual(JSON.parse(keepRevokeRequest.postData), {
+    action: 'revoke',
+    expectedVersion: beforeKeepRevoke.version,
+    retainLocalConfiguration: true,
+  })
+  const keptRevocation = (await listConnections()).find(item => item.id === freshConnection.id)
+  assert.equal(keptRevocation.retainLocalConfiguration, true)
+  const keptRevocationConfirmation = await fixture.request('PUT', fixture.statePath(freshConnection.id), {
+    authorizationVersion: keptRevocation.authorizationVersion,
+    providerAccountId: 'synthetic-provider-account',
+    observedState: 'revocation_confirmed',
+    gatewayVersion: 'synthetic-gateway-2',
+    pluginVersion: 'synthetic-wecom-2',
+    capabilities: {},
+  })
+  assert.equal(keptRevocationConfirmation.statusCode, 200, keptRevocationConfirmation.body)
+  await waitForBrowserPage(page,
+    "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]') !== null"
+      + " && !document.querySelector('[data-channel=\"wecom\"] .channel-session-row[data-current=true]')",
+    '撤回确认后可登记同一机器人新连接')
+
+  await clickBrowserButtonText(page, '登记连接')
+  await waitForBrowserPage(page, 'document.querySelector("dialog[open] #confirm-connection-action") !== null', '同一机器人新连接自动开始核验')
+  const reusedConnection = await eventually(async () => (await listConnections()).find(item =>
+    item.channel === 'wecom' && item.id !== freshConnection.id && item.id !== oldConnection.id
+      && item.status !== 'revoked'), '读取保留配置后的新连接')
+  assert.equal(reusedConnection.status, 'binding_pending')
+  const reusedWebPath = webConnectionPath(reusedConnection.id)
+  const reusedBindingPath = `${reusedWebPath}/wecom-binding`
+  const reusedBridgePath = bridgeBindingPath(reusedConnection.id)
+  const reusedStart = await eventually(() => [...pageRequests.values()].find(request =>
+    request.method === 'POST' && request.path === reusedBindingPath && request.status >= 200 && request.status < 300),
+  '新连接绑定核验请求成功并加入签名范围')
+  assert.ok(reusedStart)
+  const reusedBridgeState = await eventually(async () => {
+    const response = await fixture.request('GET', reusedBridgePath)
+    return response.statusCode === 200 ? response : null
+  }, '新连接签名范围已切换')
+  const reusedOnline = await fixture.request('PUT', reusedBridgePath, {
+    authorizationVersion: reusedBridgeState.json().authorizationVersion,
+    state: 'online',
+    providerAccountId: 'synthetic-provider-account',
+    gatewayVersion: 'synthetic-gateway-3',
+    pluginVersion: 'synthetic-wecom-3',
+    capabilities: bindingCapabilities,
+  })
+  assert.equal(reusedOnline.statusCode, 200, reusedOnline.body)
+  const reusedBinding = await fixture.adminRequest('GET', reusedBindingPath)
+  assert.equal(reusedBinding.statusCode, 200, reusedBinding.body)
+  assert.equal(reusedBinding.json().phase, 'ready')
+  assert.equal(reusedBinding.json().checks.gatewayOnline, true)
+  assert.equal(reusedBinding.json().checks.directVerified, true)
+  assert.equal(reusedBinding.json().privateIdentityReused, true)
+  assert.equal(reusedBinding.json().challenge, null)
+  const reusedConversations = access.conversations.listConversations(
+    owner.userId, owner.workspaceId, reusedConnection.id, {},
+  ).items
+  assert.equal(reusedConversations.length, 1)
+  const reusedConversationRows = readConversationRows(reusedConnection.id)
+  assert.equal(reusedConversationRows.length, 1)
+  assert.equal(reusedConversationRows[0].providerConversationId, privateConversationId)
+  assert.deepEqual([reusedConversations[0].allowIntake, reusedConversations[0].allowQuery, reusedConversations[0].allowReply],
+    [false, false, false], '身份复用只预备本人私聊，不在授权前开放权限')
+  const reusedSenders = access.conversations.listSenders(
+    owner.userId, owner.workspaceId, reusedConnection.id, {},
+  ).items
+  assert.equal(reusedSenders.length, 1)
+  assert.equal(reusedSenders[0].memberUserId, null, '授权前不创建发送者成员映射')
+  assert.deepEqual(readSenderRows(reusedConnection.id), [{ providerSenderId: privateConversationId, memberUserId: null }])
+  await waitForBrowserPage(page,
+    'document.querySelector("#confirm-connection-action")?.disabled === false'
+      + " && document.querySelector('.channel-enable-check-list[aria-label=\"企微绑定核验\"]')?.innerText.includes('已匹配此前核验的本人私聊')"
+      + ' && !document.querySelector("#wecom-binding-challenge")',
+    '绑定行显示自动匹配的本人私聊且无需再发送核验码')
+  const reusedDialog = await page.evaluate(`(() => ({
+    button: document.querySelector('#confirm-connection-action')?.textContent.trim() || '',
+    checks: document.querySelector('.channel-enable-check-list[aria-label="企微绑定核验"]')?.innerText || '',
+    hasChallenge: Boolean(document.querySelector('#wecom-binding-challenge')),
+  }))()`)
+  assert.equal(reusedDialog.button, '确认授权', '身份复用后用户只需点击确认授权')
+  assert.match(reusedDialog.checks, /已匹配此前核验的本人私聊/u)
+  assert.equal(reusedDialog.hasChallenge, false)
+  const beforeReusedAuthorize = reusedBinding.json().connection
+  await clickBrowserButtonText(page, '确认授权')
+  await waitForBrowserPage(page,
+    "!document.querySelector('dialog[open]')"
+      + " && document.querySelector('.channel-card[data-channel=\"wecom\"]')?.innerText.includes('可用')",
+    '确认授权后身份复用的新连接启用')
+  const reusedAuthorizeRequests = [...pageRequests.values()].filter(request =>
+    request.method === 'POST' && request.path === `${reusedBindingPath}/authorize`)
+  assert.equal(reusedAuthorizeRequests.length, 1, '匹配后的确认只提交一次授权')
+  assert.equal(reusedAuthorizeRequests[0].status, 200)
+  assert.deepEqual(JSON.parse(reusedAuthorizeRequests[0].postData), { expectedVersion: beforeReusedAuthorize.version })
+  const reusedAuthorizedConversations = access.conversations.listConversations(
+    owner.userId, owner.workspaceId, reusedConnection.id, {},
+  ).items
+  assert.deepEqual([reusedAuthorizedConversations[0].allowIntake, reusedAuthorizedConversations[0].allowQuery,
+    reusedAuthorizedConversations[0].allowReply], [true, true, true], '用户确认后才开放本人私聊权限')
+  const reusedAuthorizedSenders = access.conversations.listSenders(
+    owner.userId, owner.workspaceId, reusedConnection.id, {},
+  ).items
+  assert.equal(reusedAuthorizedSenders[0].memberUserId, owner.userId, '用户确认后发送者映射到当前账号')
+
+  await clickBrowserButtonText(page, '查看授权历史（2 条）')
+  await waitForBrowserPage(page, "document.querySelectorAll('.channel-revocation-record').length === 2", '两条企微授权记录均保留')
+  const history = await page.evaluate("Array.from(document.querySelectorAll('.channel-revocation-record'), row => row.innerText).join(' ')")
+  assert.match(history, /签名桥接测试连接/u)
+  assert.equal(await page.evaluate(fitsViewport), true, '390px 接入记录没有横向溢出')
 })
 
 test('签名、原始报文字节、连接范围和 nonce 跨重启均有效', async t => {
@@ -975,7 +1716,7 @@ test('企微群许可在实际消费时核对当前审批摘要并要求可信 @
   assertProblem(rejectedMention, 422, 'SOURCE_UNVERIFIED')
 })
 
-test('同一个已认证企微连接交替收件本人私聊和获准群，并按原 req_id 回执各自会话', async t => {
+test('同一个企微连接断线重认证须显式重新启用，旧 req_id 不复用且撤回获确认', async t => {
   const fixture = await createBridgeFixture(t)
   const senderId = 'probe-wecom-sender'
   const groupId = 'probe-wecom-group'
@@ -1037,6 +1778,7 @@ test('同一个已认证企微连接交替收件本人私聊和获准群，并�
     },
   }
   const logs = []
+  const revocationCalls = []
   const groupRoute = {
     providerConversationId: groupId,
     displayName: '合成授权群',
@@ -1054,6 +1796,10 @@ test('同一个已认证企微连接交替收件本人私聊和获准群，并�
     acceptUndatedLiveWeCom: true,
     groups: [groupRoute],
     verifiedAt: timestamp,
+    revokeProvider: async ({ clearCredentials }) => {
+      revocationCalls.push({ clearCredentials })
+      clientRef.disconnect()
+    },
     record: entry => logs.push(entry),
   })
 
@@ -1063,10 +1809,13 @@ test('同一个已认证企微连接交替收件本人私聊和获准群，并�
       super()
       this.options = options
       this.replyCalls = []
+      this.disconnectCalls = 0
     }
 
     connect() {}
-    disconnect() {}
+    disconnect() {
+      this.disconnectCalls++
+    }
 
     async replyStream(frame, streamId, content, finish) {
       this.replyCalls.push({ frame, streamId, content, finish })
@@ -1123,13 +1872,14 @@ test('同一个已认证企微连接交替收件本人私聊和获准群，并�
     await waitFor(() => logs.some(entry => entry.action === 'gateway_reported' && entry.status === 'enabled'),
       '签名桥接在线且授权仍启用')
 
-    clientRef.emit('message.text', messageFrame({
+    const directFrame = messageFrame({
       chatType: 'single',
       chatId: senderId,
       messageId: directMessageId,
       requestId: 'probe-direct-req',
       content: '本人私聊合成原文',
-    }))
+    })
+    clientRef.emit('message.text', directFrame)
     await waitFor(() => clientRef.replyCalls.length === 1, '本人私聊收到同帧回复')
 
     clientRef.emit('message.text', messageFrame({
@@ -1193,6 +1943,109 @@ test('同一个已认证企微连接交替收件本人私聊和获准群，并�
       assert.equal(receipt.attempt_state, 'accepted')
       assert.equal(JSON.parse(receipt.receipt_json).outcome, 'accepted')
     }
+
+    const readConnectionState = () => database.prepare(`
+      SELECT status, gateway_state, version, authorization_version
+      FROM connections WHERE id = ?
+    `).get(fixture.connection.id)
+    const storedSourceCount = () => database.prepare(`
+      SELECT count(*) AS total FROM raw_messages WHERE connection_id = ?
+    `).get(fixture.connection.id).total
+
+    const beforeDisconnect = readConnectionState()
+    clientRef.emit('disconnected', 'synthetic disconnect')
+    await waitFor(() => {
+      const current = readConnectionState()
+      return current.gateway_state === 'offline' && current.status === 'disabled'
+    }, '同一客户端断开后工作台登记离线并停用连接')
+
+    const offline = readConnectionState()
+    assert.ok(offline.version > beforeDisconnect.version, '离线状态写入数据库并增加连接版本')
+    assert.ok(offline.authorization_version > beforeDisconnect.authorization_version,
+      '离线状态变更会使旧授权版本失效')
+    assert.equal(storedSourceCount(), 2)
+    clientRef.emit('message.text', directFrame)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(clientRef.replyCalls.length, 2, '断开期间的旧 req_id 不会触发回复')
+    assert.equal(storedSourceCount(), 2, '断开期间不会复用旧会话权限写入来源')
+
+    clientRef.emit('connected')
+    clientRef.emit('authenticated')
+    await waitFor(() => logs.some(entry => entry.action === 'gateway_reported'
+      && entry.observation === 'online' && entry.status === 'disabled'),
+    '同一客户端重新认证后报告在线但保持停用')
+
+    const recovered = readConnectionState()
+    assert.equal(recovered.gateway_state, 'online')
+    assert.equal(recovered.status, 'disabled', '重新认证不会自动恢复连接授权')
+    assert.ok(recovered.version > offline.version)
+    assert.equal(recovered.authorization_version, offline.authorization_version)
+    const retainedDirectAccess = access.conversations.listConversations(
+      owner.userId, owner.workspaceId, fixture.connection.id, {},
+    ).items.find(conversation => conversation.type === 'direct')
+    assert.deepEqual(
+      [retainedDirectAccess.allowIntake, retainedDirectAccess.allowQuery, retainedDirectAccess.allowReply],
+      [true, true, true],
+      '保留的来源权限在连接停用时仍不能触发旧回复',
+    )
+
+    clientRef.emit('message.text', directFrame)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(clientRef.replyCalls.length, 2, '重新认证后停用状态仍阻止旧 req_id')
+    assert.equal(storedSourceCount(), 2, '重新认证后停用状态仍阻止旧来源入箱')
+
+    const onlineReportsBeforeEnable = logs.filter(entry => entry.action === 'gateway_reported'
+      && entry.observation === 'online' && entry.status === 'enabled').length
+    await fixture.enableRegisteredConnection()
+    await waitFor(() => logs.filter(entry => entry.action === 'gateway_reported'
+      && entry.observation === 'online' && entry.status === 'enabled').length > onlineReportsBeforeEnable,
+    '管理员显式重新启用后桥接读取新授权版本')
+    const enabledAfterRecovery = readConnectionState()
+    assert.deepEqual([enabledAfterRecovery.gateway_state, enabledAfterRecovery.status], ['online', 'enabled'])
+
+    clientRef.emit('message.text', directFrame)
+    await waitFor(() => logs.some(entry => entry.action === 'inbound_received' && entry.duplicate === true),
+      '旧消息重投被识别为重复')
+    assert.equal(clientRef.replyCalls.length, 2, '重复旧来源不会复用先前 req_id 回复')
+    assert.equal(storedSourceCount(), 2, '重复旧来源不会重复写入')
+
+    const freshFrame = messageFrame({
+      chatType: 'single',
+      chatId: senderId,
+      messageId: 'probe-recovered-message',
+      requestId: 'probe-recovered-req',
+      content: '重连后的全新合成原文',
+    })
+    clientRef.emit('message.text', freshFrame)
+    await waitFor(() => clientRef.replyCalls.length === 3, '显式重新启用后新消息收到回复')
+    await waitFor(() => logs.filter(entry => entry.action === 'reply_receipt' && entry.state === 'accepted').length === 3,
+      '重连后的新消息取得 accepted 回执')
+    assert.equal(clientRef.replyCalls[2].frame.headers.req_id, 'probe-recovered-req')
+    assert.equal(storedSourceCount(), 3)
+
+    const beforeRevoke = access.connections.list(owner.userId, owner.workspaceId, {})
+      .items.find(item => item.id === fixture.connection.id)
+    const revokeResponse = await fixture.adminRequest(
+      'PATCH',
+      `/api/v1/workspaces/${owner.workspaceId}/connections/${fixture.connection.id}`,
+      { expectedVersion: beforeRevoke.version, action: 'revoke' },
+    )
+    assert.equal(revokeResponse.statusCode, 202, revokeResponse.body)
+    assert.equal(revokeResponse.json().status, 'revoking')
+
+    clientRef.emit('disconnected', 'synthetic revoke')
+    await waitFor(() => logs.some(entry => entry.action === 'gateway_revocation_confirmed'
+      && entry.httpStatus === 200), '观察到撤销中后通过签名路由确认撤销')
+    assert.deepEqual(revocationCalls, [{ clearCredentials: true }],
+      '撤销确认先调用提供方回调并要求清理凭据')
+    assert.ok(clientRef.disconnectCalls >= 1, '提供方撤销回调已停止 fake SDK 客户端')
+
+    const revoked = readConnectionState()
+    assert.equal(revoked.status, 'revoked')
+    assert.equal(revoked.gateway_state, 'revocation_confirmed')
+    const signedRevocationState = await fixture.request('GET', fixture.statePath())
+    assert.equal(signedRevocationState.statusCode, 200, signedRevocationState.body)
+    assert.equal(signedRevocationState.json().status, 'revoked')
   } finally {
     transport.stop()
     await liveBridge.stop()

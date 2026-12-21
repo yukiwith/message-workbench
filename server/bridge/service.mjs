@@ -23,8 +23,12 @@ const sourceRows = `
   WHERE ca.connection_id = ?
 `
 
-function requireConnectionScope(key, connectionId) {
-  if (!key.connectionIds.has(connectionId)) throw notFound()
+function isConnectionInScope(db, resolveBridgeConnectionIds, key, connectionId) {
+  return resolveBridgeConnectionIds(db, key?.connectionIds ?? new Set()).has(connectionId)
+}
+
+function requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId) {
+  if (!isConnectionInScope(db, resolveBridgeConnectionIds, key, connectionId)) throw notFound()
 }
 
 function readContext({ replyContextRef, replyContextExpiresAt }) {
@@ -58,8 +62,12 @@ function verifiedProviderIds(event) {
 }
 
 export function createBridgeService(db, {
-  connections, channelIncidents, messages, conversationQueries, bridgeDigest, keys, now = Date.now,
+  connections, channelIncidents, messages, conversationQueries, wecomBindings,
+  resolveBridgeConnectionIds, bridgeDigest, keys, now = Date.now,
 }) {
+  if (typeof resolveBridgeConnectionIds !== 'function') {
+    throw new TypeError('桥接服务需要精确连接作用域解析器。')
+  }
   const getConnection = db.prepare(`
     SELECT workspace_id, channel, status, gateway_state, authorization_version, provider_account_id,
       capabilities_json, intake_authorized_at FROM connections WHERE id = ?
@@ -83,6 +91,9 @@ export function createBridgeService(db, {
   const countMemberQueries = db.prepare(`
     SELECT count(*) AS total, min(received_at) AS oldest FROM bridge_events
     WHERE workspace_id = ? AND query_user_id = ? AND received_at > ?
+  `)
+  const isEnrollmentProofMessage = db.prepare(`
+    SELECT 1 FROM wecom_bindings WHERE proof_message_digest = ?
   `)
 
   function resolveReply(delivery) {
@@ -112,7 +123,11 @@ export function createBridgeService(db, {
     }, delivery.purpose)?.text ?? null
   }
 
-  const deliveries = createBridgeDeliveries(db, { resolveReply, now })
+  const deliveries = createBridgeDeliveries(db, {
+    resolveReply,
+    isConnectionInScope: (key, connectionId) => isConnectionInScope(db, resolveBridgeConnectionIds, key, connectionId),
+    now,
+  })
 
   return {
     authenticate: createBridgeAuthenticator(db, keys, { now }),
@@ -121,19 +136,34 @@ export function createBridgeService(db, {
     recordReceipt: deliveries.recordReceipt,
 
     getState(key, connectionId) {
-      requireConnectionScope(key, connectionId)
+      requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId)
       return connections.getGatewayState(connectionId)
     },
 
     reportState(key, connectionId, report) {
-      requireConnectionScope(key, connectionId)
+      requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId)
       return connections.reportGatewayState(connectionId, report)
+    },
+
+    getWecomBinding(key, connectionId) {
+      requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId)
+      return wecomBindings.bridgeGet(key, connectionId)
+    },
+
+    reportWecomBinding(key, connectionId, report) {
+      requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId)
+      return wecomBindings.bridgeReport(key, connectionId, report)
+    },
+
+    verifyWecomBindingProof(key, connectionId, proof) {
+      requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId)
+      return wecomBindings.bridgeProof(key, connectionId, proof)
     },
 
     ingest(key, event) {
       const { connectionId, authorizationVersion, conversationType, mentionsBot, sourceWindowVerified,
         providerAccountId, providerConversationId, providerMessageId, providerSenderId, attachmentState = 'none' } = event
-      requireConnectionScope(key, connectionId)
+      requireConnectionScope(db, resolveBridgeConnectionIds, key, connectionId)
       const text = validateMessageText(event.text)
       const occurredAt = event.occurredAt === null ? null : readTimestamp(event.occurredAt, 'occurredAt')
       const context = readContext(event)
@@ -155,6 +185,12 @@ export function createBridgeService(db, {
         }
 
         if (!verifiedProviderIds(event)) return rejected(422, 'SOURCE_UNVERIFIED', '平台来源标识无效。')
+        if (channel === 'wecom') {
+          const proofDigest = bridgeDigest('wecom-binding-proof', [workspaceId, providerAccountId, providerMessageId])
+          if (isEnrollmentProofMessage.get(proofDigest)) {
+            throw new ApiError(422, 'SOURCE_UNVERIFIED', '企微绑定核验消息不作为普通入站消息处理。')
+          }
+        }
         const source = findEventSource.get(connectionId, providerConversationId, providerSenderId)
         const capabilities = JSON.parse(connection.capabilities_json)
         const mayIntake = source?.allow_intake === 1 && activeCapability(capabilities, 'intake')

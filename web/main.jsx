@@ -1075,7 +1075,7 @@ function App() {
   } else if (section === 'setup') {
     content = <LocalSetupPage key={workspaceId} {...settings} />
   } else if (section === 'channels') {
-    content = <ChannelsPage key={workspaceId} workspace={workspace} csrfToken={session?.csrfToken}
+    content = <ChannelsPage key={workspaceId} workspace={workspace} user={session?.user} csrfToken={session?.csrfToken}
       groupConnectionId={groupConnectionId} onSelectGroupConnection={id => selectSection('channels', { groupConnectionId: id })}
       describeError={problemMessage} onOpenDemo={openPrototypeDemo} onGoInbox={() => selectSection('inbox')} />
   } else if (section === 'workspace') {

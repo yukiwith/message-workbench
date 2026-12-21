@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
+  <title>企微凭据录入 · 确认版原型</title>
+  <link rel="stylesheet" href="../prototype.css">
+  <link rel="stylesheet" href="../channels.css">
+  <style>
+    main { width: min(100% - 32px, 696px); margin: 48px auto; }
+    h1 { font-size: clamp(24px, 5vw, 36px); }
+    .demo-card { padding: 20px; }
+    .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .credentials { padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+    .credentials label { display: grid; gap: 5px; font-weight: 650; }
+    .dialog-body > section { min-width: 0; }
+  </style>
+</head>
+<body>
+  <main class="stack">
+    <header>
+      <h1>渠道连接</h1>
+      <p class="muted small">完整清除凭据后重新登记 · 离线原型，请使用演示凭据</p>
+    </header>
+    <article class="panel demo-card stack">
+      <header>
+        <h2>企业微信智能机器人 <span id="card-status" class="chip" data-tone="gray">授权已撤回</span></h2>
+        <p id="card-detail" class="muted small">本机机器人凭据已清除，可重新登记。</p>
+      </header>
+      <div class="demo-actions">
+        <button id="register" class="button primary" type="button">登记连接</button>
+        <button id="resume" class="button primary" type="button" hidden>查看核验进度</button>
+        <button id="reset" class="button secondary" type="button">重置演示</button>
+      </div>
+    </article>
+  </main>
+
+  <dialog id="binding-dialog" class="dialog" aria-labelledby="binding-title">
+    <header class="dialog-head">
+      <div><h2 id="binding-title">企微绑定核验</h2><p>本机配置、本人私聊和收件授权逐步核验</p></div>
+      <button id="close" class="button icon-only dialog-close" type="button" aria-label="关闭">×</button>
+    </header>
+    <div class="dialog-body">
+      <p>新连接标识 · <strong>DEMO-WECOM-003</strong></p>
+      <div class="channel-enable-check-list" aria-label="企微绑定核验" aria-live="polite">
+        <div id="config-check" class="channel-enable-check-row"><strong>本机企微配置</strong><span></span></div>
+        <div id="online-check" class="channel-enable-check-row"><strong>新连接签名范围与 Gateway 在线</strong><span></span></div>
+        <div id="private-check" class="channel-enable-check-row"><strong>本人私聊</strong><span></span></div>
+      </div>
+      <form id="credentials" class="credentials stack" aria-labelledby="config-title" autocomplete="off" novalidate>
+        <div>
+          <h3 id="config-title">配置本机企微机器人</h3>
+          <p class="muted small">填入获准机器人的凭据。保存到本机 OpenClaw 后，核验自动继续。</p>
+        </div>
+        <label for="bot-id">Bot ID
+          <input id="bot-id" class="input" type="text" required maxlength="256" spellcheck="false"
+            autocapitalize="none" placeholder="填入机器人的 Bot ID">
+        </label>
+        <label for="bot-secret">Secret
+          <input id="bot-secret" class="input" type="password" required autocomplete="off"
+            placeholder="填入机器人的 Secret">
+        </label>
+        <p id="credential-error" class="banner" data-tone="warning" role="alert" hidden></p>
+        <div class="demo-actions">
+          <button id="save" class="button primary" type="submit" disabled>保存配置</button>
+          <button id="demo-fill" class="button quiet" type="button">填入演示凭据</button>
+        </div>
+      </form>
+      <section id="challenge" class="highlight-box stack" hidden>
+        <p class="small muted">本人私聊核验码</p>
+        <p><code aria-label="本人私聊核验码">WB-DEMO003</code></p>
+        <p class="small muted">在企业微信向该机器人单独发送核验码，收到匹配消息后会自动继续。</p>
+        <div><button id="demo-receive" class="button secondary compact" type="button">模拟收到本人私聊核验码</button></div>
+      </section>
+      <section id="authorization" class="banner" data-tone="info" hidden>
+        <strong>授权内容</strong>
+        <p>为已核验的本人私聊开启收件、查询和回复权限。</p>
+      </section>
+    </div>
+    <footer class="dialog-footer">
+      <button id="authorize" class="button primary" type="button" disabled>确认授权</button>
+    </footer>
+  </dialog>
+
+  <script>
+    const element = id => document.getElementById(id)
+    const dialog = element('binding-dialog')
+    const credentials = element('credentials')
+    const botId = element('bot-id')
+    const secret = element('bot-secret')
+    const demoBotId = 'DEMO-WECOM-BOT'
+    const demoSecret = 'demo-secret-for-prototype'
+    let stage = 'revoked'
+    let timer
+
+    function setCheck(id, complete, waiting) {
+      const row = element(id)
+      row.dataset.ready = String(complete)
+      row.querySelector('span').textContent = complete ? '✓ 已核验' : waiting
+    }
+
+    function updateSave() {
+      const saving = stage === 'saving'
+      element('save').disabled = saving || !botId.value.trim() || !secret.value.trim()
+      element('save').textContent = saving ? '正在保存…' : '保存配置'
+      element('demo-fill').disabled = saving
+      botId.disabled = saving
+      secret.disabled = saving
+    }
+
+    function render() {
+      const configured = ['connecting', 'challenge', 'ready', 'active'].includes(stage)
+      const online = ['challenge', 'ready', 'active'].includes(stage)
+      const verified = ['ready', 'active'].includes(stage)
+      const cardStatus = element('card-status')
+      cardStatus.textContent = stage === 'revoked' ? '授权已撤回' : stage === 'active' ? '可用' : '核验中'
+      cardStatus.dataset.tone = stage === 'revoked' ? 'gray' : stage === 'active' ? 'green' : 'amber'
+      element('card-detail').textContent = stage === 'revoked' ? '本机机器人凭据已清除，可重新登记。'
+        : stage === 'active' ? 'DEMO-WECOM-003 · 本人私聊可收件、查询和回复' : 'DEMO-WECOM-003 · 正在核验新连接'
+      element('register').hidden = stage !== 'revoked'
+      element('resume').hidden = stage === 'revoked' || stage === 'active'
+      credentials.hidden = stage !== 'credentials' && stage !== 'saving'
+      element('challenge').hidden = stage !== 'challenge'
+      element('authorization').hidden = stage !== 'ready'
+      element('authorize').disabled = stage !== 'ready'
+      element('close').disabled = stage === 'saving'
+      setCheck('config-check', configured, stage === 'saving' ? '正在保存本机配置' : '等待配置机器人凭据')
+      setCheck('online-check', online, '等待新连接在线')
+      setCheck('private-check', verified, '等待本人私聊核验')
+      updateSave()
+    }
+
+    function closeBindingDialog() {
+      credentials.reset()
+      element('credential-error').hidden = true
+      updateSave()
+      dialog.close()
+    }
+
+    element('register').addEventListener('click', () => {
+      stage = 'credentials'
+      render()
+      dialog.showModal()
+      botId.focus()
+    })
+    element('resume').addEventListener('click', () => {
+      dialog.showModal()
+      if (stage === 'credentials') botId.focus()
+    })
+    element('close').addEventListener('click', closeBindingDialog)
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault()
+      if (stage !== 'saving') closeBindingDialog()
+    })
+    credentials.addEventListener('input', () => {
+      element('credential-error').hidden = true
+      updateSave()
+    })
+    element('demo-fill').addEventListener('click', () => {
+      botId.value = demoBotId
+      secret.value = demoSecret
+      element('credential-error').hidden = true
+      updateSave()
+    })
+    credentials.addEventListener('submit', event => {
+      event.preventDefault()
+      if (stage !== 'credentials' || !botId.value.trim() || !secret.value.trim()) return
+      const matchesDemo = botId.value.trim() === demoBotId && secret.value === demoSecret
+      stage = 'saving'
+      render()
+      timer = setTimeout(() => {
+        secret.value = ''
+        stage = matchesDemo ? 'connecting' : 'credentials'
+        render()
+        if (!matchesDemo) {
+          const error = element('credential-error')
+          error.textContent = '演示凭据未通过核验。请点击「填入演示凭据」后重试。'
+          error.hidden = false
+          secret.focus()
+          return
+        }
+        credentials.reset()
+        timer = setTimeout(() => {
+          stage = 'challenge'
+          render()
+        }, 680)
+      }, 360)
+    })
+    element('demo-receive').addEventListener('click', () => {
+      stage = 'ready'
+      render()
+    })
+    element('authorize').addEventListener('click', () => {
+      if (stage !== 'ready') return
+      stage = 'active'
+      render()
+      closeBindingDialog()
+    })
+    element('reset').addEventListener('click', () => {
+      clearTimeout(timer)
+      credentials.reset()
+      element('credential-error').hidden = true
+      stage = 'revoked'
+      render()
+    })
+    render()
+  </script>
+</body>
+</html>

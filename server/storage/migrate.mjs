@@ -30,6 +30,21 @@ export const schemaMigrations = Object.freeze([
     name: 'channel-bridge',
     sql: readFileSync(new URL('./migrations/005-channel-bridge.sql', import.meta.url), 'utf8'),
   }),
+  Object.freeze({
+    version: 6,
+    name: 'wecom-binding-enrollment',
+    sql: readFileSync(new URL('./migrations/006-wecom-binding-enrollment.sql', import.meta.url), 'utf8'),
+  }),
+  Object.freeze({
+    version: 7,
+    name: 'wecom-reenrollment',
+    sql: readFileSync(new URL('./migrations/007-wecom-reenrollment.sql', import.meta.url), 'utf8'),
+  }),
+  Object.freeze({
+    version: 8,
+    name: 'local-wecom-configuration',
+    sql: readFileSync(new URL('./migrations/008-local-wecom-configuration.sql', import.meta.url), 'utf8'),
+  }),
 ])
 
 export class MaintenanceError extends Error {}
