@@ -32,6 +32,10 @@ jobs:
         run: npm run build
 
       - name: Run regression tests
+        env:
+          # Use the runner workspace temp path instead of the Windows profile's 8.3 alias.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm test
 
       - name: Package the Windows app
