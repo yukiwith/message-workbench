@@ -10,6 +10,20 @@
 
 ZIP 内含工作台和已安装的依赖。解压到新目录，在安装了 Node.js 24 x64 的 Windows PowerShell 中运行 `npm start`。需要本机 Chrome 的页面验收可按下方「数据库和本机回归」一节执行。
 
+### Windows 本机自动部署
+
+本机部署任务跟随配置的一个分支，默认是 `feature/develop`。当前 Windows 用户登录期间，任务每分钟检查该分支最新提交的推送流水线。构建、测试和上传全部通过后，任务校验部署 ZIP，按锁文件安装依赖，并在临时库中试启动。确认提交仍是分支最新版本后，任务重启工作台并检查原端口的健康接口。业务数据沿用原目录。
+
+初次安装前，先用正常启动流程初始化原数据目录，并确保当前用户的 Git Credential Manager 已登录 GitHub。运行以下命令准备计划任务，用 `-DataDir`、`-Port` 或 `-Branch` 指定实际配置。
+
+```powershell
+.\scripts\install-local-deploy.ps1 -PrepareOnly
+$deployDirectory = Join-Path $env:LOCALAPPDATA 'MessageWorkbench-Deploy'
+& (Join-Path $deployDirectory 'agent\start-local-live.ps1') -Mode Deploy -DeploymentConfig (Join-Path $deployDirectory 'deployment.json') -StageOnly
+```
+
+试启动通过后，退出手动启动的工作台，再用 `Start-ScheduledTask -TaskName MessageWorkbench-Deploy` 接管。后续登录时任务会自动启动。`deploy.log` 记录上线提交、Actions 运行号和实例 PID。新版在线检查失败时，任务尝试启动上一版。若数据库已迁移且上一版不兼容，按日志和本机迁移快照处理。
+
 ## Windows 本机启动
 
 在安装 Node.js 24 的 Windows PowerShell 中进入项目根目录，执行以下命令。
