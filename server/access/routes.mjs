@@ -2,6 +2,7 @@ import { workspacePermissions } from './permissions.mjs'
 import { ApiError } from './problem.mjs'
 import { registerConversationRoutes } from './conversation-routes.mjs'
 import { registerInboxRoutes } from './inbox-routes.mjs'
+import { registerDataRoutes } from './data-routes.mjs'
 import { workspace, id, positiveVersion, text, choice, object, params, pageQuery } from './route-schemas.mjs'
 
 const prefix = '/api/v1'
@@ -152,9 +153,15 @@ export function registerAccessRoutes(app, getAccess) {
   ))
 
   route('GET', `${workspace}/operations/:operationId`, { params: params('workspaceId', 'operationId') },
-    ({ connections }, { user }, request, reply) => {
-      const view = connections.getRevocation(user.id, request.params.workspaceId, request.params.operationId)
-      if (view.state === 'running') reply.header('Retry-After', 2)
+    ({ connections, data }, { user }, request, reply) => {
+      const { workspaceId, operationId } = request.params
+      const dataOperation = data.getOperation(user.id, workspaceId, operationId)
+      if (dataOperation) {
+        if (dataOperation.state === 'queued' || dataOperation.state === 'running') reply.header('Retry-After', 2)
+        return dataOperation
+      }
+      const view = connections.getRevocation(user.id, workspaceId, operationId)
+      if (view.state === 'queued' || view.state === 'running') reply.header('Retry-After', 2)
       return view
     })
 
@@ -173,4 +180,5 @@ export function registerAccessRoutes(app, getAccess) {
 
   registerConversationRoutes(route)
   registerInboxRoutes(route)
+  registerDataRoutes(route)
 }

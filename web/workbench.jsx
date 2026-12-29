@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { version } from '../package.json'
+import { WorkspaceMenu } from './workspace-menu.jsx'
 
 const pages = {
   board: { label: '事项看板', icon: 'board', description: '复核收到的消息，跟进待办进度。' },
@@ -8,19 +9,22 @@ const pages = {
   todos: { label: '待办', icon: 'check', description: '按截止时间跟进需要处理的动作。' },
   notices: { label: '通知', icon: 'bell', description: '查看需要知悉的变更，并标记阅读状态。' },
   calendar: { label: '日历', icon: 'calendar', description: '在工作区时区查看已确认的日程。' },
-  setup: { label: '本地配置', icon: 'web' },
-  channels: { label: '渠道连接', icon: 'link' },
-  simulator: { label: '会话查询', icon: 'chat' },
-  workspace: { label: '工作区设置', icon: 'gear' },
+  setup: { label: '配置', icon: 'web' },
+  workspace: { label: '设置', icon: 'gear' },
 }
 
 const navigation = [
   { label: '消息与事项', pages: ['board', 'inbox', 'review', 'todos', 'notices', 'calendar'] },
-  { label: '连接与设置', pages: ['setup', 'channels', 'simulator', 'workspace'] },
+  { label: '配置与设置', pages: ['setup', 'workspace'] },
 ]
 export const queueSections = new Set(['inbox', 'review', 'todos', 'notices'])
-export const settingsSections = new Set(['setup', 'channels', 'workspace'])
-export const workbenchSections = new Set(Object.keys(pages).filter(page => page !== 'simulator'))
+const recoveryNavigation = [{ label: '副本数据', pages: ['inbox', 'review', 'todos', 'notices', 'calendar'] }]
+const configurationTabs = [['setup', '本地配置'], ['channels', '渠道连接'], ['query', '会话查询']]
+const settingsTabs = [['workspace', '工作区设置'], ['system', '系统设置']]
+const configurationSections = new Set(configurationTabs.map(([section]) => section))
+const instanceSettingsSections = new Set(settingsTabs.map(([section]) => section))
+export const settingsSections = new Set([...configurationSections, ...instanceSettingsSections])
+export const workbenchSections = new Set([...Object.keys(pages), ...settingsSections])
 const sources = { web: '网页提交', wecom: '企业微信', wechat: '个人微信' }
 const itemLabels = { todo: '待办', notification: '通知', schedule: '日程' }
 const segments = {
@@ -33,12 +37,34 @@ export function Icon({ name }) {
   return <i className={`ico ico-${name}`} aria-hidden="true" />
 }
 
+export function GroupedSettings({ section, onSelectSection, focusHeading, children }) {
+  const heading = useRef(null)
+  useEffect(() => { if (focusHeading) heading.current?.focus() }, [focusHeading])
+  const configuration = configurationSections.has(section)
+  const title = configuration ? '配置' : '设置'
+  const tabs = configuration ? configurationTabs : settingsTabs
+  return (
+    <>
+      <header className="page-heading interface-heading" data-settings-section={section}>
+        <h1 id="interface-page-title" ref={heading} tabIndex={focusHeading ? -1 : undefined}>{title}</h1>
+        <nav className="interface-tabs" aria-label={title + "页签"}>
+          {tabs.map(([id, label]) => <button key={id} type="button"
+            aria-current={section === id ? 'page' : undefined} onClick={() => onSelectSection(id)}>{label}</button>)}
+        </nav>
+      </header>
+      {children}
+    </>
+  )
+}
+
 export function WorkbenchFrame({ user, workspace, workspaces, section, overview, onWorkspaceChange,
-  onSelectSection, onCompose, onLogout, onOpenDemo, children }) {
+  onSelectSection, canCreateWorkspaces, onCreateWorkspace, describeError, onCompose, onLogout, recoveryHeader, children }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuToggleRef = useRef(null)
   const username = user?.displayName || user?.username || ''
-  const identity = `${workspace?.role === 'admin' ? '管理员' : '成员'} · ${username}`
+  const role = workspace?.role === 'admin' ? '管理员' : workspace ? '成员' : ''
+  const identity = `${role} · ${username}`
+  const showingSettings = instanceSettingsSections.has(section)
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -57,64 +83,58 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
         event.preventDefault()
         document.getElementById('page-content')?.focus()
       }}>跳到主要内容</a>
-      <header className="topbar">
+      <header className={`topbar${showingSettings ? ' settings-study-topbar' : ''}`}>
         <button type="button" className="button icon-only menu-toggle" ref={menuToggleRef} aria-label={menuOpen ? '关闭导航' : '打开导航'}
           aria-expanded={menuOpen} aria-controls="sidebar" onClick={() => setMenuOpen(value => !value)}>
           <Icon name="menu" />
         </button>
-        <button type="button" className="brand" data-page="board" aria-label="消息工作台，打开事项看板" onClick={() => {
+        <button type="button" className="brand" data-page="board" aria-label={recoveryHeader ? "消息工作台，打开副本收件箱" : "消息工作台，打开事项看板"} onClick={() => {
           setMenuOpen(false)
-          onSelectSection('board')
+          onSelectSection(recoveryHeader ? 'inbox' : 'board')
         }}>
           <span className="brand-mark" aria-hidden="true"><i /></span>
           <span className="brand-name">消息工作台</span>
         </button>
-        <label className="workgroup-control" htmlFor="workspace-picker">
-          <span className="sr-only">当前工作区</span>
-          {workspace && <span className="workspace-mark" aria-hidden="true">{[...workspace.name][0]}</span>}
-          <select className="workgroup-picker" id="workspace-picker" aria-label="当前工作区" data-testid="workspace-select"
-            value={workspace?.id || ''} onChange={event => {
-              setMenuOpen(false)
-              onWorkspaceChange(event)
-            }} disabled={!workspaces.length}>
-            {!workspaces.length && <option value="">暂无工作区</option>}
-            {workspaces.map(space => <option key={space.id} value={space.id}>{space.name}</option>)}
-          </select>
-        </label>
-        <div className="topbar-actions">
-          <button type="button" className="button quiet guide-trigger" onClick={() => onOpenDemo('guide')}>
-            <Icon name="play" />场景演示
-          </button>
+        <WorkspaceMenu workspace={workspace} workspaces={workspaces} canCreate={canCreateWorkspaces}
+          onSelect={id => { setMenuOpen(false); onWorkspaceChange(id) }}
+          onCreate={onCreateWorkspace} describeError={describeError} />
+        {!recoveryHeader && <div className="topbar-actions">
           <button type="button" className="button primary topbar-paste" onClick={onCompose} disabled={!workspace}>
             <Icon name="plus" />粘贴消息
           </button>
-          <button type="button" className="button identity" id="identity" data-page="workspace" aria-label={`${identity}，打开工作区设置`}
+          {showingSettings ? <div className="study-identity" id="current-identity" role="group" aria-label="当前登录身份">
+            <span className="study-avatar" aria-hidden="true">{[...username][0]}</span>
+            <span className="study-identity-text"><strong>{username}</strong><span>{role}</span></span>
+          </div> : <button type="button" className="button identity" id="identity" data-page="workspace" aria-label={`${identity}，打开工作区设置`}
             disabled={!workspace} onClick={() => {
               setMenuOpen(false)
               onSelectSection('workspace')
             }}>
             <span className="avatar" aria-hidden="true">{[...username][0]}</span>
             <span className="identity-label">{identity}</span>
-          </button>
+          </button>}
           <button type="button" className="button quiet topbar-logout" data-testid="logout-button" onClick={onLogout}>退出</button>
-        </div>
+        </div>}
       </header>
-      <div className="app-shell">
+      {recoveryHeader}
+      <div className={`app-shell${recoveryHeader ? ' recovery-shell' : showingSettings ? ' settings-study' : ''}`}>
         <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
           <nav id="navigation" aria-label="工作台导航">
-            {navigation.map(group => (
+            {(recoveryHeader ? recoveryNavigation : navigation).map(group => (
               <div key={group.label} className="nav-group" role="group" aria-label={group.label}>
                 <p className="nav-caption" aria-hidden="true">{group.label}</p>
                 {group.pages.map(page => {
                   const info = pages[page]
-                  const enabled = workspace || page === 'simulator'
+                  const enabled = workspace || page === 'workspace'
+                  const active = page === section
+                    || (page === 'setup' && configurationSections.has(section))
+                    || (page === 'workspace' && instanceSettingsSections.has(section))
                   const count = page === 'review' ? overview?.awaitingReview : page === 'notices' ? overview?.unreadNotifications : 0
                   return (
-                    <button key={page} type="button" className="nav-item" data-page={page} aria-current={page === section ? 'page' : undefined}
+                    <button key={page} type="button" className="nav-item" data-page={page} aria-current={active ? 'page' : undefined}
                       disabled={!enabled} onClick={() => {
                         setMenuOpen(false)
-                        if (page === 'simulator') onOpenDemo('simulator')
-                        else onSelectSection(page)
+                        onSelectSection(page)
                       }}>
                       <Icon name={info.icon} /><span>{info.label}</span>{count > 0 && <span className="nav-count">{count}</span>}
                     </button>
@@ -123,27 +143,33 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
               </div>
             ))}
           </nav>
+          {showingSettings && workspace && <div className="settings-mobile-actions">
+            <button type="button" className="nav-item" onClick={() => { setMenuOpen(false); onCompose() }}>
+              <Icon name="plus" /><span>粘贴消息</span>
+            </button>
+          </div>}
           <div className="sidebar-foot">
-            <span className="demo-dot" aria-hidden="true" />
-            <span>本机工作台 <small>{version}</small></span>
-            <button type="button" className="button quiet compact mobile-logout" onClick={onLogout}>退出</button>
+            <span className="local-status-dot" aria-hidden="true" />
+            <span>{recoveryHeader ? "隔离副本" : <>本机工作台 <small>{version}</small></>}</span>
+            {!recoveryHeader && <button type="button" className="button quiet compact mobile-logout" onClick={onLogout}>退出</button>}
           </div>
         </aside>
         <button type="button" className="mobile-scrim" aria-label="关闭导航" hidden={!menuOpen} onClick={() => setMenuOpen(false)} />
-        <main id="page-content" className="main-shell" tabIndex={-1}>{children}</main>
+        <main id="page-content" className={`main-shell${showingSettings ? ' study-main' : ''}`} tabIndex={-1}
+          aria-labelledby={settingsSections.has(section) ? 'interface-page-title' : undefined}>{children}</main>
       </div>
     </>
   )
 }
 
-export function PageHeading({ section, timeZone, children }) {
+export function PageHeading({ section, timeZone, children, asOf }) {
   const page = pages[section]
   return (
     <header className="page-heading">
       <div>
         {section === 'inbox' && <p className="heading-date">{new Intl.DateTimeFormat('zh-CN', {
           timeZone, month: 'long', day: 'numeric', weekday: 'long',
-        }).format(new Date())}</p>}
+        }).format(asOf ? new Date(asOf) : new Date())}</p>}
         <h1>{page.label}</h1>
         <p>{page.description}</p>
       </div>
@@ -211,7 +237,7 @@ function MessageRow({ message, selected, formatTime, onSelectMessage }) {
 
 export function MessageQueue({ section, messages, loading, error, selectedMessageId, timeZone, filters, query,
   onQueryChange, onSearch, onFilterChange, onResetFilters, onSelectMessage, onCompose, onReload,
-  pageIndex, hasNext, onPreviousPage, onNextPage }) {
+  pageIndex, hasNext, onPreviousPage, onNextPage, readOnly }) {
   const isItemQueue = section === 'todos' || section === 'notices'
   const tryingFilter = query.trim() || filters.source || filters.state
   const localDay = new Intl.DateTimeFormat('zh-CN', { timeZone, dateStyle: 'short' })
@@ -260,8 +286,8 @@ export function MessageQueue({ section, messages, loading, error, selectedMessag
           <button type="button" className="button secondary" onClick={onResetFilters}>清除筛选</button>
         </QueueEmpty>
       ) : section === 'inbox' ? (
-        <QueueEmpty title="收件箱暂无消息" text="粘贴授权文本，或连接渠道后从会话提交。">
-          <button type="button" className="button secondary" onClick={onCompose}>粘贴消息</button>
+        <QueueEmpty title="收件箱暂无消息" text={readOnly ? "备份时此工作区的收件箱为空。" : "粘贴授权文本，或连接渠道后从会话提交。"}>
+          {!readOnly && <button type="button" className="button secondary" onClick={onCompose}>粘贴消息</button>}
         </QueueEmpty>
       ) : <QueueEmpty title={{ review: '没有需要复核的消息', todos: '暂无待办', notices: '暂无通知' }[section]}
         text="整理结果会显示在这里。" icon={pages[section].icon} />}

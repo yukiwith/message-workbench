@@ -282,7 +282,7 @@ export function ConnectionGroupsPage({
       <span aria-hidden="true">←</span>返回渠道连接
     </button>
     <header className="page-heading">
-      <div><h1 ref={title} tabIndex={-1}>已登记群聊</h1>
+      <div><h2 className="interface-section-title" ref={title} tabIndex={-1}>已登记群聊</h2>
         <p>查看该企微连接下的群聊，并管理收件、查询和回复权限。</p></div>
     </header>
 

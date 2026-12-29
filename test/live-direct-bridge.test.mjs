@@ -39,7 +39,9 @@ function fixture(t, { channel = 'wecom', acceptUndatedLiveWeCom = false, failing
   }
 }
 
-function authorizationEpochFixture(t, { initialStatus = 'disabled', initialAuthorizationVersion = 5, onEvent, groups = [] } = {}) {
+function authorizationEpochFixture(t, {
+  channel = 'wecom', initialStatus = 'disabled', initialAuthorizationVersion = 5, onEvent, groups = [],
+} = {}) {
   const instant = Date.parse('2026-12-17T06:00:00.000Z')
   const clock = { value: instant }
   const serverState = {
@@ -79,12 +81,12 @@ function authorizationEpochFixture(t, { initialStatus = 'disabled', initialAutho
   const bridge = createLiveDirectBridge({
     client,
     connectionId: 'epoch-connection',
-    channel: 'wecom',
+    channel,
     providerAccountId: 'epoch-account',
     senderId: 'epoch-owner',
     gatewayVersion: 'epoch-gateway',
     pluginVersion: 'epoch-plugin',
-    acceptUndatedLiveWeCom: true,
+    acceptUndatedLiveWeCom: channel === 'wecom',
     groups,
     verifiedAt: new Date(instant).toISOString(),
     now: () => clock.value,
@@ -134,10 +136,11 @@ test('temporary live WeCom accepts only its authorized current private callback 
   assert.equal(calls.filter(call => call.path?.endsWith('/events')).length, 1)
 })
 
-test('undated source cannot enter the standard WeCom path', async t => {
-  const { bridge, calls, message } = fixture(t)
+test('undated and future sources cannot enter the standard WeCom path', async t => {
+  const { bridge, calls, instant, message } = fixture(t)
   await bridge.onOnline()
   await bridge.onMessage(message)
+  await bridge.onMessage({ ...message, occurredAt: instant + 1 })
   assert.deepEqual(calls[1].body.capabilities, {})
   assert.equal(calls.filter(call => call.path?.endsWith('/events')).length, 0)
 })
@@ -508,7 +511,48 @@ test('personal WeChat rejects undated and old messages and preserves the provide
   assert.equal(calls[2].body.occurredAt, new Date(instant - 125).toISOString())
 })
 
+test('personal WeChat refreshes authorization for the first new message without replaying pre-enable text', async t => {
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t, { channel: 'wechat' })
+  await bridge.onOnline()
+  clock.value = instant + 2_000
+  Object.assign(serverState, { status: 'enabled', authorizationVersion: 6,
+    intakeAuthorizedAt: new Date(instant + 1_000).toISOString() })
+
+  await bridge.onMessage(message({ providerMessageId: 'older', occurredAt: instant + 999 }))
+  await bridge.onMessage(message({ providerMessageId: 'fresh', occurredAt: instant + 1_000 }))
+
+  assert.deepEqual(events.map(event => [event.providerMessageId, event.authorizationVersion, event.occurredAt]), [
+    ['fresh', 6, serverState.intakeAuthorizedAt],
+  ])
+  assert.equal(calls.filter(call => call.path?.endsWith('/receipt') && call.body.outcome === 'accepted').length, 1)
+})
+
+test('personal WeChat keeps the platform timestamp with bounded clock skew inside the current authorization', async t => {
+  const { bridge, calls, events, instant, clock, serverState, message } = authorizationEpochFixture(t, {
+    channel: 'wechat', initialStatus: 'enabled',
+  })
+  await bridge.onOnline()
+  clock.value = instant + 100
+  Object.assign(serverState, { authorizationVersion: 6, intakeAuthorizedAt: new Date(clock.value).toISOString() })
+  await bridge.onMessage(message({ providerMessageId: 'may-precede-enable', occurredAt: clock.value + 4_200 }))
+
+  await bridge.onMessage(message({ providerMessageId: 'outside-clock-skew', occurredAt: clock.value + 5_001 }))
+  const occurredAt = clock.value + 5_000
+  await bridge.onMessage(message({ providerMessageId: 'within-clock-skew', occurredAt }))
+
+  assert.deepEqual(events.map(event => [event.providerMessageId, event.authorizationVersion, event.occurredAt,
+    event.replyContextExpiresAt]), [
+    ['within-clock-skew', 6, new Date(occurredAt).toISOString(), new Date(clock.value + 10_000).toISOString()],
+  ])
+  assert.equal(calls.filter(call => call.method === 'provider_reply').length, 1)
+})
+
 test('a transient ingress failure prevents cursor advancement, while a reply failure follows persisted intake', async t => {
+  const checking = fixture(t, { channel: 'wechat', failingPath: '/state' })
+  await checking.bridge.onOnline()
+  await assert.rejects(checking.bridge.onMessage({ ...checking.message, occurredAt: checking.instant }), { status: 503 })
+  assert.equal(checking.calls.some(call => call.path?.endsWith('/events')), false)
+
   const receiving = fixture(t, { channel: 'wechat', failingPath: '/events' })
   await receiving.bridge.onOnline()
   await assert.rejects(receiving.bridge.onMessage({ ...receiving.message, occurredAt: receiving.instant }), { status: 503 })
@@ -518,6 +562,18 @@ test('a transient ingress failure prevents cursor advancement, while a reply fai
   await replying.bridge.onOnline()
   await replying.bridge.onMessage({ ...replying.message, occurredAt: replying.instant })
   assert.equal(replying.calls.some(call => call.method === 'provider_reply'), false)
+})
+
+test('personal WeChat never uses a permit after the reply context reaches ten seconds', async t => {
+  for (const [elapsed, outcome] of [[9_999, 'accepted'], [10_000, 'not_sent']]) {
+    const runtime = authorizationEpochFixture(t, { channel: 'wechat', initialStatus: 'enabled',
+      onEvent() { runtime.clock.value += elapsed } })
+    await runtime.bridge.onOnline()
+    await runtime.bridge.onMessage(runtime.message())
+    const receipt = runtime.calls.find(call => call.path?.endsWith('/receipt'))
+    assert.equal(receipt.body.outcome, outcome)
+    assert.equal(runtime.calls.some(call => call.method === 'provider_reply'), outcome === 'accepted')
+  }
 })
 
 

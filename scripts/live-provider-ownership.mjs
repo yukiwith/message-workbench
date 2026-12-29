@@ -13,47 +13,49 @@ function hasNoWarnings(status) {
     || (Array.isArray(status.warnings) && status.warnings.length === 0)
 }
 
-async function providerOwnership(status, wechatAccountId, checkWeCom, verifyWeComPaused) {
+async function providerOwnership(status, { wechatAccountId, checkWeChat, checkWeCom, verifyWeComPaused, allowMissingWeChat }) {
   if (!isRecord(status) || !isRecord(status.channelAccounts)) return 'unavailable'
+  if (!checkWeChat && !checkWeCom) return 'unavailable'
+
   const { channelAccounts } = status
-  const shouldCheckWeCom = checkWeCom === true
-  const rawWeChatAccounts = channelAccounts['openclaw-weixin']
-  const personalRows = Array.isArray(rawWeChatAccounts) ? rawWeChatAccounts : []
-  const personalAccounts = personalRows.filter(account => account?.accountId === wechatAccountId)
-  const selectedPersonalRunning = personalAccounts.some(account => isRecord(account) && account.running === true)
-  if (selectedPersonalRunning) return 'conflict'
-
-  if (!shouldCheckWeCom) {
-    if (!Array.isArray(rawWeChatAccounts)
-        || !personalRows.every(account => isRecord(account)
-          && typeof account.accountId === 'string' && typeof account.running === 'boolean')) return 'unavailable'
-    return personalAccounts.length === 1 && personalAccounts[0].running === false ? 'exclusive' : 'unavailable'
+  let personalAccounts = []
+  let personalRows = []
+  let rawWeChatAccounts
+  if (checkWeChat) {
+    if (typeof wechatAccountId !== 'string' || !wechatAccountId) return 'unavailable'
+    rawWeChatAccounts = channelAccounts['openclaw-weixin']
+    personalRows = Array.isArray(rawWeChatAccounts) ? rawWeChatAccounts : []
+    personalAccounts = personalRows.filter(account => account?.accountId === wechatAccountId)
+    if (personalAccounts.some(account => isRecord(account) && account.running === true)) return 'conflict'
   }
 
-  const hasWeComRows = Object.hasOwn(channelAccounts, 'wecom') && channelAccounts.wecom !== undefined
-  const rawWeComAccounts = channelAccounts.wecom
-  const companyAccounts = Array.isArray(rawWeComAccounts) ? rawWeComAccounts : []
-  const selectedWeComRunning = companyAccounts.some(account => isRecord(account) && account.running === true)
-  if (selectedWeComRunning) return 'conflict'
-
-  if (!Array.isArray(rawWeChatAccounts)
-      || (hasWeComRows && !Array.isArray(rawWeComAccounts))
-      || !personalRows.every(account => isRecord(account)
-        && typeof account.accountId === 'string' && typeof account.running === 'boolean')
-      || !companyAccounts.every(account => isRecord(account) && typeof account.running === 'boolean')) {
-    return 'unavailable'
+  let companyAccounts = []
+  if (checkWeCom) {
+    const hasWeComRows = Object.hasOwn(channelAccounts, 'wecom') && channelAccounts.wecom !== undefined
+    const rawWeComAccounts = channelAccounts.wecom
+    if (hasWeComRows && !Array.isArray(rawWeComAccounts)) return 'unavailable'
+    companyAccounts = Array.isArray(rawWeComAccounts) ? rawWeComAccounts : []
+    if (companyAccounts.some(account => isRecord(account) && account.running === true)) return 'conflict'
+    if (!companyAccounts.every(account => isRecord(account) && typeof account.running === 'boolean')) {
+      return 'unavailable'
+    }
   }
 
-  if (personalAccounts.length !== 1 || personalAccounts[0].running !== false) {
-    return 'unavailable'
+  if (checkWeChat) {
+    const wellFormed = personalRows.every(account => isRecord(account)
+      && typeof account.accountId === 'string' && typeof account.running === 'boolean')
+    if (!wellFormed || (rawWeChatAccounts !== undefined && !Array.isArray(rawWeChatAccounts))) return 'unavailable'
+    const stopped = personalAccounts.length === 1 && personalAccounts[0].running === false
+    const noRegisteredAccount = allowMissingWeChat && personalAccounts.length === 0 && hasNoWarnings(status)
+    if (!stopped && !noRegisteredAccount) return 'unavailable'
   }
 
-  if (companyAccounts.length > 0) {
-    return companyAccounts.every(account => account.running === false) ? 'exclusive' : 'unavailable'
-  }
+  if (!checkWeCom) return 'exclusive'
+  if (companyAccounts.length > 0) return 'exclusive'
   if (!hasNoWarnings(status)) return 'unavailable'
   if (typeof verifyWeComPaused !== 'function') return 'unavailable'
-  return await verifyWeComPaused() === true ? 'exclusive' : 'unavailable'
+  if (await verifyWeComPaused() !== true) return 'unavailable'
+  return 'exclusive'
 }
 
 export async function checkProviderOwnership({
@@ -61,8 +63,10 @@ export async function checkProviderOwnership({
   wechatAccountId,
   signal,
   record,
+  checkWeChat = true,
   checkWeCom = () => true,
   verifyWeComPaused,
+  allowMissingWeChat = false,
   retryDelayMs = 5_000,
 }) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -70,7 +74,10 @@ export async function checkProviderOwnership({
     let ownership = 'unavailable'
     let reason = 'incomplete_status'
     try {
-      ownership = await providerOwnership(await readStatus(), wechatAccountId, checkWeCom(), verifyWeComPaused)
+      ownership = await providerOwnership(await readStatus(), {
+        wechatAccountId, checkWeChat: checkWeChat !== false, checkWeCom: checkWeCom() === true,
+        verifyWeComPaused, allowMissingWeChat,
+      })
     } catch (error) {
       if (error?.killed === true && error.signal) reason = 'command_timeout'
       else if (error instanceof SyntaxError) reason = 'invalid_json'

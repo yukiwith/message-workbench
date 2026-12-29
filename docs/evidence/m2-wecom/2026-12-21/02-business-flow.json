@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-21",
+  "timeZone": "Asia/Shanghai",
+  "environment": {
+    "workbenchDatabaseVersion": 8,
+    "openclawVersion": "2026.12.12 (7ee53db)",
+    "wecomPluginVersion": "2026.7.2",
+    "accountScope": "已登记的测试机器人、本人私聊和同一授权测试群",
+    "reviewMode": "人工复核"
+  },
+  "directItem": {
+    "messageIdSuffix": "b5d32d53",
+    "reviewedAt": "2026-12-21T10:18:54.826+08:00",
+    "revisedAt": "2026-12-21T10:19:01.966+08:00",
+    "titleBeforeRevision": "重跑预发布构建（M2 私聊）",
+    "title": "重跑预发布构建并核对结果（M2 私聊）",
+    "action": "重跑预发布构建，并核对构建结果",
+    "assignee": "陈工",
+    "dueAt": "2026-12-21T18:00:00.000+08:00",
+    "contentVersion": 2,
+    "completedAt": "2026-12-21T10:22:07.559+08:00",
+    "finalStatus": "done",
+    "groupDisclosureCount": 0
+  },
+  "groupItem": {
+    "messageIdSuffix": "5b5dc482",
+    "sample": "【M2-WECOM 群聊】发布跟进：请周工在 2026-12-21 18:30 前核对预发布包版本，并记录比对结果。原文标记 M2-ONLY-SOURCE。",
+    "occurredAt": null,
+    "receivedAt": "2026-12-21T10:20:13.446+08:00",
+    "intakeReplyAt": "2026-12-21T10:20:13.964+08:00",
+    "intakeReplyState": "accepted",
+    "intakeSendAttempts": 1,
+    "intakeClientReceiptConfirmed": true,
+    "reviewedAt": "2026-12-21T10:20:37.827+08:00",
+    "title": "核对预发布包版本（M2 群聊）",
+    "action": "核对预发布包版本，并记录比对结果",
+    "assignee": "周工",
+    "dueAt": "2026-12-21T18:30:00.000+08:00",
+    "contentVersion": 1,
+    "disclosure": {
+      "groupScope": "本次验收的授权测试群",
+      "approvedAt": "2026-12-21T10:21:28.263+08:00",
+      "contentVersion": 1,
+      "disclosureVersion": 1,
+      "summary": "【M2 验收】预发布包版本待核对。"
+    },
+    "completedAt": "2026-12-21T10:22:12.433+08:00",
+    "finalStatus": "done"
+  },
+  "todayQueries": [
+    {
+      "queryIdSuffix": "aad13803",
+      "conversationType": "direct",
+      "phase": "私聊待办修订后",
+      "receivedAt": "2026-12-21T10:19:44.109+08:00",
+      "platformReplyAt": "2026-12-21T10:19:44.657+08:00",
+      "platformReplyState": "accepted",
+      "sendAttempts": 1,
+      "clientConfirmed": "收到修订后的待办标题及 18:00 截止时间"
+    },
+    {
+      "queryIdSuffix": "90b2b0d1",
+      "conversationType": "group",
+      "phase": "两条待办待处理且均未向群审批",
+      "receivedAt": "2026-12-21T10:21:07.722+08:00",
+      "platformReplyAt": "2026-12-21T10:21:08.284+08:00",
+      "platformReplyState": "accepted",
+      "sendAttempts": 1,
+      "clientConfirmed": "当前没有可查询的安排"
+    },
+    {
+      "queryIdSuffix": "7fba5251",
+      "conversationType": "group",
+      "phase": "两条待办待处理且本群仅获批群待办摘要",
+      "receivedAt": "2026-12-21T10:21:48.846+08:00",
+      "platformReplyAt": "2026-12-21T10:21:49.461+08:00",
+      "platformReplyState": "accepted",
+      "sendAttempts": 1,
+      "clientConfirmed": "机器人仅回复『【M2 验收】预发布包版本待核对。』"
+    },
+    {
+      "queryIdSuffix": "2c9cef55",
+      "conversationType": "group",
+      "phase": "两条待办完成后，群摘要审批版本仍有效",
+      "receivedAt": "2026-12-21T10:22:31.937+08:00",
+      "platformReplyAt": "2026-12-21T10:22:32.709+08:00",
+      "platformReplyState": "accepted",
+      "sendAttempts": 1,
+      "clientConfirmed": "当前没有可查询的安排"
+    },
+    {
+      "queryIdSuffix": "4d366abd",
+      "conversationType": "direct",
+      "phase": "两条待办完成后",
+      "receivedAt": "2026-12-21T10:22:35.815+08:00",
+      "platformReplyAt": "2026-12-21T10:22:36.425+08:00",
+      "platformReplyState": "accepted",
+      "sendAttempts": 1,
+      "clientConfirmed": "当前没有可查询的安排"
+    }
+  ],
+  "clientEvidenceSource": "测试操作者在验收任务会话中逐项确认企微客户端入箱回执和查询结果",
+  "runtimeAtVerification": {
+    "workbench": "ready",
+    "wecomGateway": "online",
+    "wecomConnection": "enabled",
+    "wecomAuthorizationVersion": 11,
+    "storedGroupConfigRestored": true,
+    "temporaryGroupWindowExpiresAt": "2026-12-21T10:44:50.018+08:00"
+  }
+}

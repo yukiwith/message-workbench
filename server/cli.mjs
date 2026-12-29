@@ -6,6 +6,11 @@ import {
   createLocalAccount, normalizeAccountUsername, resetLocalAccountPassword,
 } from './local/accounts.mjs'
 import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
+import { readDatabaseStatus } from './storage/database-status.mjs'
+import { importM0, M0ImportInputError } from './storage/m0-import.mjs'
+import { backupDatabase } from './storage/database-backup.mjs'
+import { restoreDatabase } from './storage/database-restore.mjs'
+import { assertOperationalDatabase } from './storage/restore-isolation.mjs'
 import { openSQLite } from './storage/sqlite.mjs'
 import { instanceNeedsSetup } from './storage/initialize.mjs'
 
@@ -14,6 +19,10 @@ const usage = [
   '  npm run workbench -- user add --username <name>',
   '  npm run workbench -- user reset-password --user <id>',
   '  npm run workbench -- user reset-password --username <name>',
+  '  npm run workbench -- db status',
+  '  npm run workbench -- db backup [--out <new-directory>]',
+  '  npm run workbench -- db restore --from <snapshot-directory> --into <new-directory> [--current-db <stopped-current-db>] [--apply]',
+  '  npm run workbench -- db import-m0 --source <sqlite-file> --mapping <json-file> [--apply]',
 ].join('\n')
 
 class CliError extends Error {
@@ -30,8 +39,54 @@ function optionValue(args, option) {
   return args[1]
 }
 
+function parseOptions(args, valueOptions, flagOptions = []) {
+  const options = new Map()
+  for (let index = 0; index < args.length; index++) {
+    const option = args[index]
+    if (options.has(option)) throw new CliError(usage)
+    if (flagOptions.includes(option)) {
+      options.set(option, true)
+      continue
+    }
+    if (!valueOptions.includes(option)) throw new CliError(usage)
+    options.set(option, optionValue(args.slice(index, index + 2), option))
+    index++
+  }
+  return options
+}
+
+function parseDatabaseCommand([action, ...args]) {
+  if (action === 'status' && args.length === 0) return { action: 'db-status' }
+  if (action === 'backup') {
+    const options = parseOptions(args, ['--out'])
+    return { action: 'db-backup', outPath: options.get('--out') }
+  }
+  if (action === 'restore') {
+    const options = parseOptions(args, ['--from', '--into', '--current-db'], ['--apply'])
+    if (!options.has('--from') || !options.has('--into')) throw new CliError(usage)
+    return {
+      action: 'db-restore',
+      fromPath: options.get('--from'),
+      intoPath: options.get('--into'),
+      currentPath: options.get('--current-db'),
+      apply: options.has('--apply'),
+    }
+  }
+  if (action !== 'import-m0') throw new CliError(usage)
+
+  const options = parseOptions(args, ['--source', '--mapping'], ['--apply'])
+  if (!options.has('--source') || !options.has('--mapping')) throw new CliError(usage)
+  return {
+    action: 'db-import-m0',
+    sourcePath: options.get('--source'),
+    mappingPath: options.get('--mapping'),
+    apply: options.has('--apply'),
+  }
+}
+
 function parseCommand(args) {
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) return { help: true }
+  if (args[0] === 'db') return parseDatabaseCommand(args.slice(1))
   if (args[0] !== 'user') throw new CliError(usage)
 
   if (args[1] === 'add') {
@@ -77,6 +132,7 @@ async function runAccountCommand(command, signal) {
       throw new CliError('本机工作台数据库不存在。请先运行 npm start。', 3)
     }
     db = openSQLite(directory.databasePath)
+    assertOperationalDatabase(db)
     await migrateDatabase(db, directory)
     if (instanceNeedsSetup(db)) {
       throw new CliError('本机工作台尚未完成首次初始化。请先运行 npm start。', 3)
@@ -131,20 +187,32 @@ async function main(args = process.argv.slice(2)) {
       console.log(usage)
       return
     }
-    await runAccountCommand(command, controller.signal)
+    if (command.action === 'db-status') {
+      const status = await readDatabaseStatus(localDataDir())
+      console.log(JSON.stringify(status, null, 2))
+      if (status.migrationStatus === 'incompatible') process.exitCode = 4
+    } else if (command.action === 'db-import-m0') {
+      const result = await importM0(localDataDir(), command, controller.signal)
+      console.log(JSON.stringify(result, null, 2))
+    } else if (command.action === 'db-backup') {
+      const result = await backupDatabase(localDataDir(), command, controller.signal)
+      console.log(JSON.stringify(result, null, 2))
+    } else if (command.action === 'db-restore') {
+      const result = await restoreDatabase(localDataDir(), command, controller.signal)
+      console.log(JSON.stringify(result, null, 2))
+    } else {
+      await runAccountCommand(command, controller.signal)
+    }
   } catch (error) {
     if (error.name === 'AbortError') {
       console.error('操作已取消。')
       process.exitCode = 130
     } else {
-      console.error(error.message ?? '本机账号维护失败。')
-      process.exitCode = error instanceof CliError || error instanceof SetupInputError
-        ? error.exitCode ?? 2
-        : error instanceof StartupError
-          ? error.exitCode
-          : error instanceof MaintenanceError
-            ? 4
-            : 3
+      console.error(error.message ?? '本机维护命令失败。')
+      if (error instanceof CliError || error instanceof StartupError) process.exitCode = error.exitCode
+      else if (error instanceof SetupInputError || error instanceof M0ImportInputError) process.exitCode = 2
+      else if (error instanceof MaintenanceError) process.exitCode = 4
+      else process.exitCode = 3
     }
   } finally {
     removeSignalHandlers()

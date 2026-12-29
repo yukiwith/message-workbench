@@ -9,6 +9,7 @@ const statusLeaseMs = 6_000
 const statusHeartbeatMs = 4_000
 const revocationRetryMs = 10_000
 const inboundWindowMs = 5 * 60_000
+const wechatFutureClockSkewMs = 5_000
 const replyWindowMs = 10_000
 const maxPendingPerConversation = 8
 const rateWindowMs = 60_000
@@ -79,6 +80,7 @@ export function createLiveDirectBridge({
   const title = channel === 'wecom' ? '企微' : '个人微信'
   let subscription = null
   let offlinePending = false
+  let disconnectedObservation = 'offline'
   let revocationObserved = false
   let revocationRetryAt = 0
   let stopped = false
@@ -139,7 +141,7 @@ export function createLiveDirectBridge({
         await reconcileRevocation(data, startedAt)
         return null
       }
-      const observation = subscription && !offlinePending ? 'online' : 'offline'
+      const observation = subscription && !offlinePending ? 'online' : disconnectedObservation
       if (observedConnection !== subscription && observation === 'online') return null
       const hasVerifiedPeer = observation === 'online' && verifiedAt !== null
       const canIngest = hasVerifiedPeer && (channel === 'wechat' || acceptUndatedLiveWeCom || groupRoutes.size > 0)
@@ -175,7 +177,7 @@ export function createLiveDirectBridge({
         lastHeartbeatAt = startedAt
         log('gateway_reported', { observation, httpStatus: status, status: data.status, verifiedPeer: hasVerifiedPeer })
       }
-      if (observation === 'offline') offlinePending = false
+      if (observation !== 'online') offlinePending = false
       state = hasVerifiedPeer && !offlinePending && observedConnection === subscription
         ? { ...data, checkedAt: startedAt, subscription } : null
       return state
@@ -238,15 +240,16 @@ export function createLiveDirectBridge({
     return true
   }
 
-  async function readCurrentWeComAuthorization(message, activeSubscription, occurredAt) {
-    if (channel !== 'wecom' || stopped || !activeSubscription || subscription !== activeSubscription
+  async function readCurrentAuthorization(message, activeSubscription, occurredAt) {
+    if (stopped || !activeSubscription || subscription !== activeSubscription
         || message.receivedAt < activeSubscription.startedAt) return null
 
     let data
     try {
       const response = await client.request('GET', statePath)
       data = response?.data
-    } catch {
+    } catch (error) {
+      if (channel === 'wechat') throw error
       return null
     }
 
@@ -271,8 +274,10 @@ export function createLiveDirectBridge({
 
     // The platform's group timestamp has second precision.
     const groupSubscriptionStart = Math.floor(subscription.startedAt / 1000) * 1000
+    const futureClockSkew = channel === 'wechat' && conversation.kind === 'direct' && occurredAt > receivedAt
+      ? wechatFutureClockSkewMs : 0
     const hasSourceTime = Number.isSafeInteger(occurredAt) && occurredAt > 0
-      && occurredAt >= receivedAt - inboundWindowMs && occurredAt <= receivedAt
+      && occurredAt >= receivedAt - inboundWindowMs && occurredAt <= receivedAt + futureClockSkew
       && (conversation.kind !== 'group' || occurredAt >= groupSubscriptionStart)
     const probe = conversation.undatedProbe
     const matchesProbe = probe?.texts.has(text) && receivedAt >= probe.startsAt && clock < probe.expiresAt
@@ -288,13 +293,13 @@ export function createLiveDirectBridge({
       return
     }
 
-    const snapshotIsCurrent = snapshot?.status === 'enabled' && snapshot.subscription === subscription
+    // With a clock offset, the earliest possible send time must fall within the current authorization.
+    const authorizationSourceTime = hasSourceTime ? occurredAt - futureClockSkew : null
+    const snapshotIsCurrent = futureClockSkew === 0 && snapshot?.status === 'enabled' && snapshot.subscription === subscription
       && receivedAt >= snapshot.checkedAt && receivedAt <= snapshot.checkedAt + statusLeaseMs
     let authorizationVersion = snapshot?.authorizationVersion
     if (!snapshotIsCurrent) {
-      if (channel !== 'wecom') return
-      const current = await readCurrentWeComAuthorization(message, activeSubscription,
-        hasSourceTime ? occurredAt : null)
+      const current = await readCurrentAuthorization(message, activeSubscription, authorizationSourceTime)
       if (!current || !activeCallbackIsFresh(activeSubscription, subscription, stopped, receivedAt, now())) return
       authorizationVersion = current.authorizationVersion
     }
@@ -323,9 +328,8 @@ export function createLiveDirectBridge({
       ingress = await client.request('POST', '/bridge/v1/events', eventBody)
     } catch (error) {
       let ingressError = error
-      if (channel === 'wecom' && error.status === 409 && snapshotIsCurrent) {
-        const current = await readCurrentWeComAuthorization(message, activeSubscription,
-          hasSourceTime ? occurredAt : null)
+      if (error.status === 409 && snapshotIsCurrent) {
+        const current = await readCurrentAuthorization(message, activeSubscription, authorizationSourceTime)
         if (current && current.authorizationVersion !== authorizationVersion
             && activeCallbackIsFresh(activeSubscription, subscription, stopped, receivedAt, now())) {
           eventBody.authorizationVersion = current.authorizationVersion
@@ -358,7 +362,7 @@ export function createLiveDirectBridge({
       let outcome = 'not_sent'
       let reasonCode = 'LIVE_CONTEXT_EXPIRED'
       if (subscription === activeSubscription && !stopped && permit.replyContextRef === replyContextRef
-          && permit.attemptId === attemptId && Date.parse(permit.expiresAt) > now()) {
+          && permit.attemptId === attemptId && Math.min(replyContextExpiresAt, Date.parse(permit.expiresAt)) > now()) {
         try {
           await reply(permit.text)
           outcome = 'accepted'
@@ -379,7 +383,11 @@ export function createLiveDirectBridge({
     }
   }
 
-  function onOffline() {
+  function onOffline(error) {
+    if (channel === 'wechat' && error?.code === 'WECHAT_TOKEN_STALE') {
+      disconnectedObservation = 'expired'
+      offlinePending = true
+    }
     offlinePending ||= Boolean(subscription)
     subscription = null
     state = null
@@ -389,6 +397,7 @@ export function createLiveDirectBridge({
   return {
     onOnline() {
       if (stopped || revocationObserved || subscription) return queue
+      disconnectedObservation = 'offline'
       subscription = { startedAt: now() }
       return serialize(reconcile)
     },

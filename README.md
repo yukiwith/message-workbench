@@ -10,6 +10,18 @@
 
 ZIP 内含工作台和已安装的依赖。解压到新目录，在安装了 Node.js 24 x64 的 Windows PowerShell 中运行 `npm start`。需要本机 Chrome 的页面验收可按下方「数据库和本机回归」一节执行。
 
+### Windows 本机自动部署
+
+`main` 和 `feature/develop` 推送的构建、测试和产物上传通过后，GitHub Actions 自动运行 `Deploy to the local Windows workbench`。本机 Windows 计划任务通过 ntfy 的 HTTPS 长连接接收签名事件，核对对应的 GitHub 构建和分支提交，再校验部署 ZIP、安装锁定依赖并用临时库试启动。两个分支共用同一工作台实例，晚到的旧流水线运行会被已上线的较新运行拒绝。工作台沿用原数据目录和端口重启。健康检查通过后，本机回传结果，CD 作业才标记成功。
+
+初次安装前，先用正常启动流程初始化工作台，并让当前 Windows 用户登录 GitHub Credential Manager。在 `%LOCALAPPDATA%\MessageWorkbench-Deploy\events.json` 配置随机 `topic` 和 64 位十六进制签名密钥 `key`。在 GitHub Actions 仓库 Secrets 中保存对应的 `WORKBENCH_CD_TOPIC` 和 `WORKBENCH_CD_KEY`。
+
+```powershell
+.\scripts\install-local-deploy.ps1
+```
+
+首次接管时先退出手动启动的实例。计划任务会随当前 Windows 用户登录启动，`deploy.log` 记录事件、上线提交和实例 PID。若工作站在等待期限内离线，CD 作业会报告失败，恢复在线后可重新运行整条流水线。新版启动失败时，本机尝试启动上一版。若数据库已迁移且上一版不兼容，按日志和本机迁移快照处理。
+
 ## Windows 本机启动
 
 在安装 Node.js 24 的 Windows PowerShell 中进入项目根目录，执行以下命令。
@@ -37,7 +49,7 @@ npm start
 
 打开本机工作台，用本机账号和口令登录，进入「事项看板」。可从顶部切换工作区，或从侧栏打开收件箱、待复核、待办、通知和日历。登录页的「管理员口令恢复」可查看重置步骤。点「粘贴消息」保存一条原文，可选填原消息时间。收到回执后，可从收件箱打开原文，查看来源、入箱时间及处理状态。
 
-「本地配置」和「工作区设置」可查看并保存获准设置的工作区信息。顶部「场景演示」打开已确认的离线原型，其中的模型样例、会话试用和演示记录使用合成数据。 [P3 交互说明](docs/03-交互说明.md)
+「配置」集中显示本地配置、渠道连接和会话查询。「设置」提供工作区留存、导出、清除、时区和系统备份。拥有实例创建权限的账号可从顶栏工作区菜单直接新建工作区。 [正式交互说明](docs/03-交互说明.md#配置设置与工作区管理确认版)
 
 模型关闭时，原文入箱后进入「待复核」。可以人工确认待办、通知或日程，在原文详情中修订字段、完成或重开待办、更新自己的通知阅读状态。原文默认仅提交者可见，提交者可在详情中共享给当前工作区。
 
@@ -124,6 +136,105 @@ node --test test/bridge.test.mjs
 
 需要把两个账号交回 OpenClaw 原有的处理流程时，先停止实时桥接，再对同一账号执行 `channels.start`。实时桥接允许已经明确获准的企微单聊留空原发时间。个人微信原发时间取自平台回调。
 
+仅验证企微时，先确认 OpenClaw 原企微收发已暂停，再使用 `-Mode Gateway -WeComOnly -AllowUndatedWeComLive` 启动签名桥接。
+
+#### 个人微信 ClawBot 安装与连接
+
+本机已核验组合为 OpenClaw `2026.12.12` 和腾讯官方插件 `@tencent-weixin/openclaw-weixin@2.4.10`。首次安装在 Gateway 主机的 PowerShell 7 执行以下命令，由账号持有人扫码绑定唯一获准测试账号。已按此版本完成绑定时，从查询状态开始。 [腾讯微信插件说明](https://github.com/Tencent/openclaw-weixin/blob/v2.4.10/README.zh_CN.md) · [OpenClaw 单账号运行控制](https://docs.openclaw.ai/cli/channels#per-account-recovery-non-destructive)
+
+```powershell
+openclaw --version
+openclaw plugins install '@tencent-weixin/openclaw-weixin@2.4.10'
+openclaw config set plugins.entries.openclaw-weixin.enabled true
+openclaw channels login --channel openclaw-weixin
+openclaw gateway restart
+openclaw gateway call channels.status --json
+```
+
+如果插件已启用，保留当前配置并跳过启用命令。持有人在手机微信扫描本机终端显示的二维码并确认绑定。登录后从状态输出的 `channelAccounts['openclaw-weixin']` 确认只有一个账号，记录其 `accountId` 并确认 `running` 为 `true`。
+
+先用官方插件收取一条持有人本人发来的合成私聊消息，并确认同一私聊收到回复。此消息用于核对本人发送者并生成该账号的轮询游标和私聊证明。切换到工作台前，按同一账号停止原轮询并复查状态。
+
+```powershell
+$wechatAccountId = Read-Host '填入 status 输出中的 accountId'
+$wechatStopParams = @{
+  channel = 'openclaw-weixin'
+  accountId = $wechatAccountId
+} | ConvertTo-Json -Compress
+
+openclaw gateway call channels.stop --params $wechatStopParams
+openclaw gateway call channels.status --json
+```
+
+`channels.stop` 保留扫码绑定。启动工作台轮询前，从 `channelAccounts['openclaw-weixin']` 确认同一 `accountId` 的 `running` 为 `false`。
+
+首次建立工作台连接时，启动本机网页并登录，在「渠道连接」创建个人微信连接。记录该连接 ID。工作台桥接配置按此 ID 限定密钥范围。首次工作台尚无桥接配置时，可先用 `npm start` 启动网页完成登记。连接 ID 建立后再准备密钥和 `bridge.json`。
+
+以下 PowerShell 7 示例为当前 Windows 用户首次创建 32 字节随机桥接密钥，并用 Windows DPAPI 保存到工作台数据目录。若密钥文件已存在，沿用原文件和 `bridge.json` 条目。以同一 Windows 用户启动 Workbench 和 Gateway。
+
+```powershell
+$bridgeDataDirectory = if ($env:MESSAGE_WORKBENCH_DATA_DIR) {
+  $env:MESSAGE_WORKBENCH_DATA_DIR
+} else {
+  Join-Path $env:LOCALAPPDATA 'MessageWorkbench'
+}
+$bridgeConfigDirectory = Join-Path $bridgeDataDirectory 'config'
+New-Item -ItemType Directory -Path $bridgeConfigDirectory -Force | Out-Null
+$protectedSecretPath = Join-Path $bridgeConfigDirectory 'wechat-bridge-key.dpapi'
+if (Test-Path -LiteralPath $protectedSecretPath) {
+  throw '微信桥接密钥文件已存在，请沿用现有密钥。'
+}
+
+$bridgeKeyBytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+$bridgeSecret = [Convert]::ToBase64String($bridgeKeyBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+$bridgeSecureSecret = ConvertTo-SecureString -String $bridgeSecret -AsPlainText -Force
+$protectedBridgeSecret = ConvertFrom-SecureString -SecureString $bridgeSecureSecret
+[System.IO.File]::WriteAllText($protectedSecretPath, $protectedBridgeSecret)
+$bridgeSecureSecret.Dispose()
+[Array]::Clear($bridgeKeyBytes, 0, $bridgeKeyBytes.Length)
+Remove-Variable bridgeSecret, bridgeSecureSecret, protectedBridgeSecret, bridgeKeyBytes
+```
+
+在工作台数据目录的 `config/bridge.json` 中新增微信密钥条目。将示例连接 ID 替换为刚登记连接的实际 ID。已有企微密钥时保留原条目，再添加微信条目。每个条目使用独立密钥，并只列出该密钥获准访问的连接 ID。配置字段只保存 `secretRef`，实际密钥由启动脚本从同用户 DPAPI 文件导入进程环境。
+
+```json
+{
+  "keys": [
+    {
+      "keyId": "wechat-local",
+      "secretRef": "WB_BRIDGE_WECHAT_SECRET",
+      "connectionIds": ["00000000-0000-4000-8000-000000000001"]
+    }
+  ]
+}
+```
+
+结束用于登记连接的工作台进程后，从仓库根目录启动工作台和实时桥接。
+
+```powershell
+.\scripts\start-local-live.ps1 -Mode Workbench
+```
+
+```powershell
+.\scripts\start-local-live.ps1 -Mode Gateway
+```
+
+`-Mode Gateway` 在只登记个人微信连接时即可启动。已有双路连接时，普通 Gateway 模式会复用同一桥接进程和运行锁。若当前进程以 `-WeComOnly` 启动，先在该终端按 Ctrl+C 结束，再以普通 `-Mode Gateway` 运行以包含微信。企微确需使用无原发时间实时口径时，可在普通 Gateway 命令上保留已获准的 `-AllowUndatedWeComLive`。
+
+Gateway 上报微信本人私聊和本人发送者后，管理员在现有工作台渠道连接流程中读取会话和发送者。通过 `PUT {W}/connections/{id}/conversations/{conversationId}` 显式允许收件、查询和回复，再通过 `PUT {W}/connections/{id}/senders/{senderRef}` 将发送者映射到当前工作区的活跃成员。两次请求分别使用各自当前 `version` 作为 `expectedVersion`。最后在工作台连接卡片确认启用。个人微信只允许私聊。 [连接管理接口](docs/04-接口文档.md#渠道连接和会话访问)
+
+工作台先保存原文，再在收到该条消息后的 `10` 秒回复窗口内消费一次发送许可。回复上下文过期后须由本人发起新私聊消息，才能取得新的回复上下文。
+
+联调时核对入箱回执和平台 `accepted` 回执，再由持有人确认同一私聊的手机端实收。记录合成样例的时间、状态和错误码，截图遮蔽账号标识、二维码和会话内容中的敏感信息。
+
+#### 个人微信停用、撤回与恢复
+
+在工作台连接卡片选择「停用连接」会保留扫码绑定和连接授权。确认 Gateway 在线后，可在工作台显式重新启用。选择「撤回鉴权」并确认后，工作台立即拒绝该连接的新收件和待发回复。保持 `-Mode Gateway` 运行，直到「接入记录」显示「授权已撤销」。桥接先停止自己的轮询，核实 OpenClaw 原轮询也已停止，再清理该账号的扫码凭据、游标、上下文、索引项和配对白名单，签名报告完成。若原轮询仍在运行，操作者用上述 `channels.stop` 停止同一账号。进程中断后，以原连接和密钥配置启动已停止的进程，撤回会继续处理。
+
+若还要撤销手机端绑定，由账号持有人在手机微信确认。凭据过期后若继续使用同一账号，先结束正在处理微信的工作台实时桥接。持有人在同一 Gateway 主机重新执行 `openclaw channels login --channel openclaw-weixin` 并扫码。若原插件仍停用，用同一账号参数执行 `openclaw gateway call channels.start --params $wechatStopParams`。用原插件收取一条新的本人私聊，确认回复并生成游标，再依上文停止同一账号原轮询。复用原工作台连接，启动实时桥接并核对在线后显式重新启用。
+
+平台报告旧 token 已过期时，不用旧 token 继续轮询或重试。撤回完成后，或切换到另一微信账号时，在工作台登记新连接，更新 `bridge.json` 中该密钥的连接范围并重启 Workbench 与 Gateway。新连接仍须显式授权会话、映射发送者并启用。 [签名状态和发送许可](docs/04-接口文档.md#状态上报与入站) · [插件账号清理实现](https://github.com/Tencent/openclaw-weixin/blob/v2.4.10/src/auth/accounts.ts)
+
 #### 安装企微插件并配置机器人
 
 首装时在本机 Gateway 安装已验证的官方企微插件版本。本轮现场组合为 OpenClaw `2026.12.12`、企微插件 `2026.7.2` 和企微 Node SDK `1.0.7`。 [企微官方插件配置](https://github.com/WecomTeam/wecom-openclaw-plugin/blob/main/README.zh.md#手动安装)
@@ -174,6 +285,62 @@ openclaw plugins install '@wecom/wecom-openclaw-plugin@2026.7.2'
 ## 数据库和本机回归
 
 SQLite 使用 WAL、外键、`synchronous=FULL` 及 1 秒写入等待。迁移版本与 SHA-256 校验值记录在 `schema_migrations`。已有版本需要升级时，启动会先在数据目录的 `backups` 中保留一致性快照，再逐版本提交。发现不兼容版本或迁移失败时，启动终止并在终端显示原因。
+
+### P5-06 数据状态与 M0 导入
+
+M0 导入接受由 `openWorkbench({ databasePath })` 保存的旧版 SQLite 文件，其中 `raw_messages` 保存原文，`extractions` 保存已有整理结果。先用本机独立数据目录运行 `npm start`，完成当前版本初始化或升级。状态检查和默认预演可在工作台运行时执行。导入获准使用的真实数据时，源库、目标数据目录和系统临时目录均放在已解锁的加密卷。
+
+```powershell
+$env:MESSAGE_WORKBENCH_DATA_DIR = Join-Path $env:LOCALAPPDATA 'MessageWorkbench-Sandbox'
+npm start
+```
+
+准备映射 JSON 时，逐条核实旧工作区、渠道、连接和发送者，并映射到同一目标工作区内、渠道一致且已停用的连接，以及该工作区中的活跃成员。 [接口文档及映射示例](docs/04-接口文档.md#8-本机启动与数据维护)
+
+```powershell
+$m0Source = Read-Host '受控目录中的 M0 SQLite 文件路径'
+$m0Mapping = Read-Host '映射 JSON 文件路径'
+npm run workbench -- db status
+npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping
+```
+
+预演输出预计新增数 `insertedCount`、重复数 `duplicateCount` 及跳过清单 `skipped`。重复记录中需要为既有消息补记旧来源键的数量由 `linkedCount` 给出。每个跳过项包括旧记录引用 `m0:<raw_messages.id>` 和原因代码 `MAPPING_MISSING`、`SOURCE_CONFLICT` 或 `SOURCE_CLEARED`。同键冲突保留目标首条。命中已清除来源的导入不会恢复相应原文。核对预演结果后再应用。
+
+确认映射和预演结果后，保持同一 `MESSAGE_WORKBENCH_DATA_DIR`，确保工作台已停止，再应用导入。
+
+```powershell
+npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping --apply
+```
+
+应用需要新增原文或记录旧来源键时，命令会先在数据目录的 `backups/m0-import-v<版本>-*` 保存目标快照和带 SHA-256 摘要的只读源副本。成功结果通过 `snapshotPath` 和 `sourceSnapshotPath` 返回快照位置。
+
+导入后，映射成员可在自己的待复核列表核对原文及旧整理草案。来源键和原发送时间保留，旧版缺失的入箱时间以本次导入时间记录。
+
+### P5-07 留存、导出与清除
+
+工作台启动时检查待清理数据，正常运行期间每小时清理业务与审计的到期记录。原文及其派生记录默认保留 90 天。待办和日程可延至完成或结束后 30 天，最长至收件后 365 天。审计元数据保留 180 天。清除来源的防重放摘要保留 30 天，适用于网页提交、渠道事件与 M0 重导。
+
+从「设置 → 工作区设置」查看留存期限和本人可查看的临期事项。有 `data:manage` 权限的成员复验登录口令后，可导出本人在当前工作区可读取的业务记录。暂存 JSON 在 15 分钟内可供发起者下载。清除还需输入当前工作区全名，结果展示清除数量、审计编号及备份核对状态。 [页面交互](docs/03-交互说明.md#p5-07-临期优先确认版) · [接口与操作结果](docs/04-接口文档.md#5-群披露数据管理与操作状态)
+
+工作库中的清除与审计在同一事务提交。已领取的导出和外部平台的已收消息按各自副本管理。本机受管备份的保留策略为 14 天，旧快照应在核对并重放清除记录后再恢复使用。 [备份与隔离恢复范围](docs/04-技术设计.md#8-本机数据迁移备份和恢复)
+
+### P5-08 本机备份与隔离恢复
+
+在「设置 → 系统设置」创建命名备份。双击快照名称可原地改名，触屏可连续轻点两次。备份可下载为 .mwbackup 文件，也可导入同格式的副本。选择「隔离恢复」后，系统校验快照、生成独立副本并打开只读收件箱。点击页首「返回正式工作台」回到系统设置。正式实例继续使用原数据库。网页操作沿用当前登录会话的系统维护权限。
+
+工作台运行时可执行 SQLite 在线备份。默认在数据目录的 `backups/snapshot-<ID>` 生成 `snapshot.sqlite` 和 `manifest.json`。`db status` 可核对最近的受管备份。自选目的地使用工作数据目录之外的新目录，并由操作者管理保留期限。真实数据的备份和恢复目录使用已解锁的加密卷，限制为获准的本机系统用户访问。
+
+```powershell
+npm run workbench -- db backup
+npm run workbench -- db status
+
+$snapshotDir = Read-Host '备份命令返回的 directory'
+$recoveryDir = Join-Path $env:LOCALAPPDATA ('MessageWorkbench-Recovery-' + [guid]::NewGuid().ToString('N'))
+npm run workbench -- db restore --from $snapshotDir --into $recoveryDir
+npm run workbench -- db restore --from $snapshotDir --into $recoveryDir --apply
+```
+
+先核对预演返回的实例标识、结构版本、原文和事项计数。需要辅助比对时，可追加 `--current-db <已停止的当前库文件>` 查看同实例的计数和快照之后现存的审计条数。应用后，新目录中的 `workbench.sqlite` 处于恢复隔离，旧会话已撤销，渠道与旧投递已暂停。启用恢复库前的清除、撤销和业务差量核对列入 P5-09。 [命令参数与返回值](docs/04-接口文档.md#8-本机启动与数据维护) · [隔离验收](docs/05-验收记录.md#7-p5-08-本机备份与隔离恢复)
 
 ```powershell
 npm test

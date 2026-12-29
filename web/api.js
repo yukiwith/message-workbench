@@ -11,30 +11,22 @@ export class ApiProblem extends Error {
   }
 }
 
+export function errorHasKnownNoWrite(error) {
+  return error instanceof ApiProblem
+    && (error.status < 500 || ['DB_BUSY', 'DISK_FULL', 'MAINTENANCE'].includes(error.code))
+}
+
 function transportError(message, cause) {
   const error = new Error(message, { cause })
   error.name = 'NetworkError'
   return error
 }
 
-export async function requestJson(path, {
-  method = 'GET',
-  body,
-  csrfToken,
-  idempotencyKey,
-  signal,
-} = {}) {
-  const headers = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  if (method !== 'GET' && csrfToken) headers['X-Workbench-CSRF'] = csrfToken
-  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
-
+async function readResponse(path, { method = 'GET', headers, body, signal, read }) {
   const deadline = AbortSignal.timeout(10_000)
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
-  let response
-  let text
   try {
-    response = await fetch(path, {
+    const response = await fetch(path, {
       method,
       headers,
       credentials: 'same-origin',
@@ -42,25 +34,89 @@ export async function requestJson(path, {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: requestSignal,
     })
-    text = await response.text()
+    const content = await read(response)
+    return { response, content }
   } catch (error) {
     if (signal?.aborted) throw error
     throw transportError(deadline.aborted ? '本机工作台响应超时。' : '没有读到完整的本机工作台响应。', error)
   }
+}
 
-  let payload = null
-  if (text) {
-    try {
-      payload = JSON.parse(text)
-    } catch {
-      payload = null
-    }
+function parseJson(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
   }
+}
+
+export async function requestJson(path, {
+  method = 'GET',
+  body,
+  csrfToken,
+  idempotencyKey,
+  confirmationToken,
+  signal,
+} = {}) {
+  const headers = { Accept: 'application/json' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (method !== 'GET' && csrfToken) headers['X-Workbench-CSRF'] = csrfToken
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
+  if (confirmationToken) headers['X-Workbench-Confirmation'] = confirmationToken
+
+  const { response, content } = await readResponse(path, { method, headers, body, signal, read: value => value.text() })
+  const payload = parseJson(content)
   if (!response.ok) throw new ApiProblem(response.status, payload)
   if (response.status !== 204 && (payload === null || typeof payload !== 'object' || Array.isArray(payload))) {
     throw transportError('本机工作台没有返回可确认的结果。')
   }
-  return { data: payload, status: response.status }
+  return { data: payload, status: response.status, retryAfter: Number(response.headers.get('Retry-After')) || undefined }
+}
+
+export async function requestBackupImport(path, file, { csrfToken, signal } = {}) {
+  if (!file || typeof file.arrayBuffer !== 'function') throw new TypeError('请选择有效的备份文件。')
+  const headers = {
+    Accept: 'application/json',
+    'Content-Type': 'application/vnd.message-workbench.backup',
+  }
+  if (csrfToken) headers['X-Workbench-CSRF'] = csrfToken
+  const deadline = AbortSignal.timeout(120_000)
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
+  let response
+  let content
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: file,
+      signal: requestSignal,
+    })
+    content = await response.text()
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw transportError(deadline.aborted ? '备份文件上传超时。' : '没有收到完整的备份导入结果。', error)
+  }
+  const payload = parseJson(content)
+  if (!response.ok) throw new ApiProblem(response.status, payload)
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw transportError('本机工作台没有返回可确认的导入结果。')
+  }
+  return { data: payload, status: response.status, retryAfter: Number(response.headers.get('Retry-After')) || undefined }
+}
+
+export async function requestJsonAttachment(path, { signal } = {}) {
+  const { response, content } = await readResponse(path, {
+    headers: { Accept: 'application/json' }, signal,
+    read: value => value.ok ? value.blob() : value.text(),
+  })
+  if (!response.ok) throw new ApiProblem(response.status, parseJson(content))
+  const attachment = response.headers.get('Content-Disposition')?.match(/^attachment;\s*filename="([^"/\\]+)"$/i)
+  if (!attachment || response.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
+    throw transportError('本机工作台没有返回可下载的 JSON。')
+  }
+  return { blob: content, filename: attachment[1] }
 }
 
 export function workspacePath(workspaceId, suffix = '') {

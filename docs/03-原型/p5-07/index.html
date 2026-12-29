@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="P5-07 留存、导出与清除交互草案，使用本机浏览器中的合成数据。">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>消息工作台 · 工作区设置</title>
+  <link rel="stylesheet" href="../prototype.css">
+  <link rel="stylesheet" href="../workspace.css">
+  <link rel="stylesheet" href="../visual.css">
+  <link rel="stylesheet" href="../visual-settings.css">
+  <link rel="stylesheet" href="p5-07.css">
+  <script src="p5-07.js" defer></script>
+</head>
+<body class="draft-flow">
+  <a class="skip-link" href="#page-content">跳到主要内容</a>
+
+  <header class="topbar">
+    <button class="button icon-only menu-toggle" id="menu-toggle" type="button"
+      aria-label="打开导航" aria-expanded="false" aria-controls="sidebar">
+      <i class="ico ico-menu" aria-hidden="true"></i>
+    </button>
+    <div class="brand" aria-label="消息工作台">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <span class="brand-name">消息工作台</span>
+    </div>
+    <label class="workgroup-control" for="workspace-picker">
+      <span class="workspace-mark" aria-hidden="true">工</span>
+      <select class="workgroup-picker" id="workspace-picker" aria-label="当前工作区">
+        <option value="release">发布工作区</option>
+        <option value="personal">个人工作区</option>
+      </select>
+    </label>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="工作台导航">
+        <div class="nav-group">
+          <p class="nav-caption">消息与事项</p>
+          <span class="nav-item" aria-disabled="true"><i class="ico ico-inbox" aria-hidden="true"></i>收件箱</span>
+          <span class="nav-item" aria-disabled="true"><i class="ico ico-board" aria-hidden="true"></i>事项看板</span>
+          <span class="nav-item" aria-disabled="true"><i class="ico ico-calendar" aria-hidden="true"></i>日历</span>
+        </div>
+        <div class="nav-group">
+          <p class="nav-caption">连接与设置</p>
+          <span class="nav-item" aria-disabled="true"><i class="ico ico-link" aria-hidden="true"></i>渠道连接</span>
+          <a class="nav-item" href="#page-content" aria-current="page"><i class="ico ico-gear" aria-hidden="true"></i>工作区设置</a>
+        </div>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="demo-dot" aria-hidden="true"></span>
+        <span>P5-07 原型草案 <small>离线演示 · 合成数据</small></span>
+      </div>
+    </aside>
+    <button class="mobile-scrim" id="mobile-scrim" type="button" aria-label="关闭导航" hidden></button>
+
+    <main class="main-shell" id="page-content" tabindex="-1">
+      <header class="page-heading">
+        <div>
+          <h1>工作区设置</h1>
+          <p>管理当前工作区的数据保留、导出和清除。</p>
+        </div>
+      </header>
+
+      <div class="workspace-settings p507-settings">
+        <section class="panel workspace-panel p507-data" aria-labelledby="workspace-data-title">
+          <header class="workspace-panel-head">
+            <span class="workspace-panel-icon" data-tone="green"><i class="ico ico-inbox" aria-hidden="true"></i></span>
+            <div class="p507-data-heading">
+              <h2 id="workspace-data-title">工作区数据</h2>
+              <p class="small muted">管理本工作区收件箱、事项和日历的数据。</p>
+            </div>
+            <span class="p507-current-workspace" id="workspace-data-name"></span>
+            <div class="p507-header-actions">
+              <div class="p507-action-group">
+                <div id="export-actions" class="p507-operation-actions"></div>
+                <div class="p507-operation-status" id="export-status" aria-live="polite"></div>
+              </div>
+              <div class="p507-action-group">
+                <div id="purge-actions" class="p507-operation-actions"></div>
+                <div class="p507-operation-status" id="purge-status" aria-live="polite"></div>
+              </div>
+            </div>
+          </header>
+
+          <div class="p507-retention-overview">
+            <div class="p507-default-retention">
+              <span>原文及关联数据默认保留</span>
+              <strong>90 天</strong>
+            </div>
+            <details class="p507-disclosure p507-upcoming-disclosure">
+              <summary id="upcoming-summary">临近到期事项</summary>
+              <div id="upcoming-items" class="p507-upcoming-list" aria-live="polite"></div>
+            </details>
+          </div>
+
+          <p id="management-access" class="p507-access-note" aria-live="polite"></p>
+
+          <details class="p507-disclosure">
+            <summary>完整留存规则</summary>
+            <dl class="p507-retention-rules">
+              <div><dt>原文、事项和关联业务数据</dt><dd>收件后默认保留 90 天</dd></div>
+              <div><dt>未完成待办和未结束日程</dt><dd>完成或结束后延长 30 天，最多收件后 365 天</dd></div>
+              <div><dt>临近到期提示</dt><dd>14 天</dd></div>
+              <div><dt>审计记录</dt><dd>180 天</dd></div>
+              <div><dt>备份保留策略</dt><dd>14 天</dd></div>
+              <div><dt>防重放摘要</dt><dd>30 天</dd></div>
+            </dl>
+          </details>
+
+        </section>
+
+        <section class="panel workspace-panel p507-existing-panel" aria-labelledby="timezone-title">
+          <header class="workspace-panel-head">
+            <span class="workspace-panel-icon"><i class="ico ico-clock" aria-hidden="true"></i></span>
+            <div>
+              <h2 id="timezone-title">显示时区</h2>
+              <p class="small muted">应用于工作区日期、原文时间和日历。</p>
+            </div>
+          </header>
+          <form id="timezone-form" class="workspace-zone-form">
+            <label class="field" for="timezone-select">工作区时区
+              <select class="input" id="timezone-select" name="timeZone">
+                <option value="Asia/Shanghai">北京时间 · Asia/Shanghai</option>
+                <option value="Asia/Tokyo">东京 · Asia/Tokyo</option>
+                <option value="America/Los_Angeles">洛杉矶 · America/Los_Angeles</option>
+              </select>
+            </label>
+            <div class="workspace-zone-preview">
+              <span class="small muted">当前时刻预览</span>
+              <time class="numbers" id="timezone-preview"></time>
+            </div>
+            <div class="workspace-zone-actions">
+              <span class="small muted" id="timezone-status" role="status">时区已应用</span>
+              <button class="button secondary" id="timezone-save" type="submit" disabled>保存时区</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel workspace-panel p507-existing-panel" aria-labelledby="identity-title">
+          <header class="workspace-panel-head">
+            <span class="workspace-panel-icon" data-tone="purple"><i class="ico ico-user" aria-hidden="true"></i></span>
+            <div>
+              <h2 id="identity-title">当前登录身份</h2>
+              <p class="small muted">按对应身份查看工作区权限。</p>
+            </div>
+          </header>
+          <div class="workspace-role-options" id="role-options" role="group" aria-label="选择演示身份"></div>
+        </section>
+
+        <section class="panel workspace-panel p507-existing-panel p507-offline-demo" aria-labelledby="offline-demo-title">
+          <header class="workspace-panel-head">
+            <span class="workspace-panel-icon" data-tone="green"><i class="ico ico-inbox" aria-hidden="true"></i></span>
+            <div>
+              <h2 id="offline-demo-title">离线原型演示</h2>
+              <p class="small muted">演示记录与当前工作区数据分开保存。</p>
+            </div>
+          </header>
+          <div class="workspace-data-row">
+            <div>
+              <h3>打开完整原型</h3>
+              <p class="small muted">身份切换、演示记录导出和清空仅在离线原型中可用。</p>
+            </div>
+            <a class="button secondary" href="../企微管理员流程/index.html">打开 P3 原型</a>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="dialog p507-dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span class="toast-message" id="toast-message"></span>
+    <button class="toast-close" id="toast-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+  <noscript><p class="noscript">请启用 JavaScript 体验 P5-07 原型草案。</p></noscript>
+</body>
+</html>

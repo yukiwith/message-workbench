@@ -4,6 +4,7 @@
   const model = window.P3Model;
   const channels = window.P3Channels;
   const setup = window.P3Setup;
+  const integration = window.P3IntegratedNavigation;
   const ui = {
     picker: document.getElementById("workspace-picker"),
     workspaceMark: document.getElementById("workspace-mark"),
@@ -12,7 +13,7 @@
     sidebar: document.getElementById("sidebar"),
     scrim: document.querySelector(".mobile-scrim"),
     menu: document.querySelector(".menu-toggle"),
-    main: document.getElementById("page-content"),
+    main: integration?.content ?? document.getElementById("page-content"),
     dialog: document.getElementById("dialog"),
     toast: document.getElementById("toast"),
     toastMessage: document.getElementById("toast-message"),
@@ -33,7 +34,7 @@
   const settingsPages = ["setup", "channels", "simulator", "workspace"];
   const navGroups = [
     { label: "消息与事项", pages: ["board", "inbox", "review", "todos", "notices", "calendar"] },
-    { label: "连接与设置", pages: settingsPages },
+    { label: integration ? "配置与设置" : "连接与设置", pages: integration ? ["setup", "workspace"] : settingsPages },
   ];
   const previewRoles = {
     admin: { name: "林宁", label: "管理员", description: "管理渠道、时区和本地记录" },
@@ -191,6 +192,8 @@
   }
 
   function currentRoute() {
+    const integratedRoute = integration?.readRoute(location.hash);
+    if (integratedRoute) return integratedRoute;
     const [page, recordId] = location.hash.slice(1).split("/");
     if (!Object.hasOwn(pages, page)) return null;
     try { return { page, id: recordId ? decodeURIComponent(recordId) : null }; }
@@ -226,7 +229,7 @@
     if (!Object.hasOwn(pages, page)) return;
     const focusPage = view.page !== page || id !== view.recordId;
     const sameBoard = page === "board" && view.page === "board";
-    const hash = `#${page}${id ? `/${encodeURIComponent(id)}` : ""}`;
+    const hash = integration?.routeFor(page, id) ?? `#${page}${id ? `/${encodeURIComponent(id)}` : ""}`;
     if (location.hash !== hash) {
       try { history.pushState(null, "", hash); }
       catch { location.hash = hash; }
@@ -234,14 +237,16 @@
     applyRoute(page, id, filter);
     if (focusPage) {
       const onPhone = matchMedia("(max-width: 680px)").matches;
-      if (id && (onPhone || page === "board")) ui.main.querySelector(".inspect-back")?.focus({ preventScroll: true });
+      if (integration && page === "workspace") integration.focusSettings();
+      else if (id && (onPhone || page === "board")) ui.main.querySelector(".inspect-back")?.focus({ preventScroll: true });
       else if (!id) ui.main.focus({ preventScroll: true });
       if (!sameBoard || onPhone) window.scrollTo({ top: 0 });
     }
   }
 
   function switchWorkspace(id) {
-    if (!state.workspaces.some((space) => space.id === id)) return false;
+    const available = integration ? state.workspaces.filter((space) => space.members.includes(state.actorId)) : state.workspaces;
+    if (!available.some((space) => space.id === id) && !(integration && id === "" && !available.length)) return false;
     if (state.workspaceId === id) return true;
     clearTimeout(view.toastTimer);
     ui.toast.hidden = true;
@@ -251,15 +256,26 @@
     return true;
   }
 
+  function selectIntegratedWorkspace(id) {
+    const setting = view.page === "workspace" && view.recordId === "system" ? "system" : null;
+    const unchanged = id === state.workspaceId;
+    if (!switchWorkspace(id)) return false;
+    if (unchanged) save();
+    go(view.page, setting);
+    return true;
+  }
+
   function renderNav() {
-    const records = workspace().records.filter((record) => model.canReadRecord(state, record));
+    const activeWorkspace = workspace();
+    const records = (activeWorkspace?.records ?? []).filter((record) => model.canReadRecord(state, record));
+    const activePage = integration?.navPage(view.page) ?? view.page;
     const counts = { review: records.filter((record) => record.kind === "review").length, notices: records.filter((record) => record.kind === "notice" && !model.isRead(state, record)).length };
     ui.nav.innerHTML = navGroups.map((group) => `
       <div class="nav-group" role="group" aria-label="${group.label}">
         <p class="nav-caption" aria-hidden="true">${group.label}</p>
         ${group.pages.map((page) => `
-          <button type="button" class="nav-item" data-action="goto" data-page="${page}"${page === view.page ? ' aria-current="page"' : ""}>
-            ${icon(pages[page].icon)}<span>${pages[page].name}</span>${counts[page] ? `<span class="nav-count">${counts[page]}</span>` : ""}
+          <button type="button" class="nav-item" data-action="goto" data-page="${page}"${page === activePage ? ' aria-current="page"' : ""}>
+            ${icon(pages[page].icon)}<span>${integration?.navLabel(page) ?? pages[page].name}</span>${counts[page] ? `<span class="nav-count">${counts[page]}</span>` : ""}
           </button>`).join("")}
       </div>`).join("");
     const choices = state.workspaces.map((space) => `<option value="${h(space.id)}">${h(space.name)}</option>`).join("");
@@ -268,10 +284,11 @@
       ui.picker.dataset.choices = choices;
     }
     ui.picker.value = state.workspaceId;
-    ui.workspaceMark.textContent = workspace().name.slice(0, 1);
+    if (ui.workspaceMark) ui.workspaceMark.textContent = activeWorkspace?.name.slice(0, 1) ?? "";
     const role = model.canManage(state) ? "管理员" : "成员";
-    ui.identity.innerHTML = `<span class="avatar" aria-hidden="true">${h(state.actorId.slice(0, 1))}</span><span class="identity-label">${role} · ${h(state.actorId)}</span>`;
-    ui.identity.setAttribute("aria-label", `${role} · ${state.actorId}，打开工作区设置`);
+    const settingsName = integration ? '<span class="sr-only">，打开设置</span>' : "";
+    ui.identity.innerHTML = `<span class="avatar" aria-hidden="true">${h(state.actorId.slice(0, 1))}</span><span class="identity-label">${role} · ${h(state.actorId)}</span>${settingsName}`;
+    if (!integration) ui.identity.setAttribute("aria-label", `${role} · ${state.actorId}，打开工作区设置`);
   }
 
   function pageHeading(page, { actions = "", showDate = false } = {}) {
@@ -776,7 +793,7 @@
     </aside>`;
   }
 
-  const context = { state, view, model, channels, h, icon, chip, formatDate, render, save, flash, openDialog, closeDialog, go };
+  const context = { state, view, model, channels, h, icon, chip, formatDate, render, save, flash, openDialog, closeDialog, go, groupedSettings: Boolean(integration) };
 
   function render() {
     const formerDetail = ui.main.querySelector(".inspector[data-record]");
@@ -786,8 +803,10 @@
       open: new Set(Array.from(formerDetail?.querySelectorAll("details[open]") ?? [], (element) => element.dataset.disclosure)),
     };
     renderNav();
+    if (integration?.renderShell(context)) return;
     let content;
-    if (view.page === "board") content = renderBoard(disclosure);
+    if (integration && !workspace()) content = integration.emptyWorkspace(context);
+    else if (view.page === "board") content = renderBoard(disclosure);
     else if (view.page === "channels") content = channels.renderConnections(context);
     else if (view.page === "simulator") content = channels.renderSimulator(context);
     else if (view.page === "setup") content = setup.render(context);
@@ -797,11 +816,13 @@
     const storageWarning = view.storageFailed
       ? '<aside class="banner tour-banner" role="status" data-tone="warning">浏览器本地保存失败。本次更新会保留到页面刷新前。</aside>' : "";
     ui.main.innerHTML = `${storageWarning}${renderTour()}${content}`;
+    integration?.decoratePage(context);
     if (drawerScroll && disclosure.id === view.recordId) {
       const drawer = ui.main.querySelector(".board-drawer");
       if (drawer) drawer.scrollTop = drawerScroll;
     }
-    document.title = `${pages[view.page].name} · 消息工作台原型`;
+    const title = integration?.navLabel(integration.navPage(view.page)) ?? pages[view.page].name;
+    document.title = `${title} · 消息工作台原型`;
   }
 
   function startPaste() {
@@ -1291,7 +1312,8 @@
 
   window.addEventListener("hashchange", restoreRoute);
   window.addEventListener("popstate", restoreRoute);
+  integration?.bind(context, selectIntegratedWorkspace);
   if (initial) applyRoute(initial.page, initial.id);
-  else go("board");
+  else go(integration ? "setup" : "board");
   if (new URLSearchParams(location.search).get("guide") === "1") startGuide();
 })();

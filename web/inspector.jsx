@@ -181,7 +181,7 @@ function itemFields(item) {
   return []
 }
 
-function CandidateRevision({ detail, timeZone, canReview, busy, onConfirm, onKeep }) {
+function CandidateRevision({ detail, timeZone, canReview, busy, onConfirm, onKeep, readOnly }) {
   const candidate = detail.candidate
   const nextItem = candidate?.item
   if (!detail.item || !candidate?.id || !nextItem) return null
@@ -189,7 +189,7 @@ function CandidateRevision({ detail, timeZone, canReview, busy, onConfirm, onKee
   return (
     <section className="banner" data-tone="warning" data-testid="candidate-revision-panel" aria-label="待确认的新整理结果">
       <strong>新整理结果待确认</strong>
-      <p>当前已确认事项仍保持生效。复核后确认才会替换当前版本。</p>
+      {!readOnly && <p>当前已确认事项仍保持生效。复核后确认才会替换当前版本。</p>}
       <div className="stack small">
         <span>{kindNames[nextItem.kind] || '待复核'} · {nextItem.title}</span>
         {itemFields(nextItem).filter(field => {
@@ -199,7 +199,7 @@ function CandidateRevision({ detail, timeZone, canReview, busy, onConfirm, onKee
           <span key={field}>{fieldNames[field] || field}：{formatFieldValue(field, nextItem[field], timeZone)}</span>
         ))}
       </div>
-      {canReview ? (
+      {!readOnly && (canReview ? (
         <div className="inline">
           <button className="button primary" type="button" onClick={onConfirm} disabled={busy}>
             确认新结果
@@ -208,7 +208,7 @@ function CandidateRevision({ detail, timeZone, canReview, busy, onConfirm, onKee
             保留当前结果
           </button>
         </div>
-      ) : <p className="small muted">仅所有者可以确认或放弃候选结果。</p>}
+      ) : <p className="small muted">仅所有者可以确认或放弃候选结果。</p>)}
     </section>
   )
 }
@@ -231,7 +231,7 @@ function sourceDetails(detail, workspaceName, timeZone) {
   return rows.filter(([, value]) => value !== undefined && value !== null && value !== '')
 }
 
-function HistoryPanel({ detailId, detailVersion, workspaceId, userId, timeZone }) {
+function HistoryPanel({ detailId, detailVersion, workspaceId, userId, timeZone, apiPrefix }) {
   const [history, setHistory] = useState({ items: [], nextCursor: null, status: 'idle', error: '' })
   const requestRef = useRef(null)
   const requestNumberRef = useRef(0)
@@ -249,9 +249,11 @@ function HistoryPanel({ detailId, detailVersion, workspaceId, userId, timeZone }
       : { items: [], nextCursor: null, status: 'loading', error: '' })
     const query = new URLSearchParams({ limit: '20' })
     if (cursor) query.set('cursor', cursor)
+    const historyPath = messagePath(workspaceId, detailId, '/history')
+    const path = apiPrefix ? historyPath.replace('/api/v1', apiPrefix) : historyPath
     try {
       const { data } = await requestJson(
-        `${messagePath(workspaceId, detailId, '/history')}?${query}`,
+        `${path}?${query}`,
         { signal: controller.signal },
       )
       if (controller.signal.aborted || requestNumber !== requestNumberRef.current) return
@@ -271,7 +273,7 @@ function HistoryPanel({ detailId, detailVersion, workspaceId, userId, timeZone }
     } finally {
       if (requestNumber === requestNumberRef.current) loadingRef.current = false
     }
-  }, [detailId, workspaceId])
+  }, [detailId, workspaceId, apiPrefix])
 
   useEffect(() => () => requestRef.current?.abort(), [detailId, workspaceId, userId])
 
@@ -346,6 +348,8 @@ export function MessageInspector({
   workspaceId,
   workspaceName,
   onRetryExtraction,
+  readOnly,
+  apiPrefix,
 }) {
   const [highlightedField, setHighlightedField] = useState('')
   const backControl = section === 'board' ? (
@@ -521,19 +525,20 @@ export function MessageInspector({
           {sourceName(channel)} · {detail.sourceInfo?.conversationLabel || detail.sourceInfo?.sessionName || workspaceName || '工作区'} ·{' '}
           <time dateTime={time || undefined}>{displayTime(time, timeZone)}</time>
         </p>
-        {renderActions()}
+        {!readOnly && renderActions()}
       </div>
 
       {reason && (
         <div className="banner" data-tone={reason.tone} role="status">
           <strong>{reason.title}</strong>
-          <p>{reason.detail}</p>
+          {!readOnly && <p>{reason.detail}</p>}
         </div>
       )}
       {canConfirmCandidate && <CandidateRevision
         detail={detail}
         timeZone={timeZone}
         canReview={canReview}
+        readOnly={readOnly}
         busy={actionBusy}
         onConfirm={onConfirmCandidate}
         onKeep={onKeepCurrent}
@@ -581,7 +586,7 @@ export function MessageInspector({
       </section>
 
       <HistoryPanel detailId={detail.id} detailVersion={`${detail.version}:${item?.version ?? ''}:${item?.readAt ?? ''}`}
-        workspaceId={workspaceId} userId={userId} timeZone={timeZone} />
+        workspaceId={workspaceId} userId={userId} timeZone={timeZone} apiPrefix={apiPrefix} />
     </section>
   )
 }

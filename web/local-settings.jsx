@@ -1,13 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { formatDateTime } from './time.js'
+import { formatDateTime, workspaceTimeZones as timeZones } from './time.js'
 import { ConnectionOverview } from './connections.jsx'
 import { Icon } from './workbench.jsx'
+import { hasPendingDataOperation, useWorkspaceData } from './workspace-data.js'
+import { WorkspaceDataDialog } from './workspace-data-dialog.jsx'
 
-const timeZones = [
-  ['Asia/Shanghai', '中国标准时间'],
-  ['Asia/Tokyo', '日本标准时间'],
-  ['UTC', '协调世界时'],
-]
 const timeZoneLabels = new Map(timeZones)
 
 function optionsForTimeZone(value) {
@@ -130,15 +127,11 @@ function SaveFeedback({ feedback, id }) {
   </p>
 }
 
-function workspaceRoleName(workspace) {
-  return workspace?.role === 'admin' ? '管理员' : '成员'
-}
-
 function accountName(user) {
   return user?.displayName || user?.username || '当前登录账户'
 }
 
-export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSection, onOpenDemo, describeError }) {
+export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSection, describeError }) {
   const [draft, setDraft] = useWorkspaceDraft(workspace)
   const { saving, feedback, setFeedback, save } = useWorkspaceSave(workspace, onSaveWorkspace, describeError)
   if (!workspace) return <p className="banner" data-tone="warning" role="status">当前没有可配置的工作区。</p>
@@ -168,7 +161,7 @@ export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSecti
     <div className="local-setup">
       <header className="page-heading">
         <div>
-          <h1>本地配置</h1>
+          <h2 className="interface-section-title">本地配置</h2>
           <p>设置当前工作区名称和显示时区，整理方式与连接状态在下方查看。</p>
         </div>
       </header>
@@ -214,10 +207,6 @@ export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSecti
                 <span className="workspace-role-avatar" aria-hidden="true"><Icon name="review" /></span>
                 <span className="setup-option-copy"><strong>人工复核 <StatusChip tone="green">当前方式</StatusChip></strong><span>消息会先保存为原文，再由有权限的成员确认类别和字段。</span></span>
               </div>
-              <div className="setup-ai-note">
-                <span><strong>离线模型预设与样例</strong><br />仅供原型演示，不会连接线上模型或读取真实工作区数据。</span>
-                <button className="button secondary" type="button" onClick={() => onOpenDemo?.('setup')}>打开整理演示</button>
-              </div>
             </div>
           </section>
 
@@ -250,100 +239,208 @@ export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSecti
   )
 }
 
-export function WorkspaceSettingsPage({ workspace, user, onSaveWorkspace, onSelectSection, onOpenDemo, describeError }) {
+const settingsTimeZones = [
+  ['Asia/Shanghai', '北京时间'],
+  ['Asia/Tokyo', '东京'],
+  ['America/Los_Angeles', '洛杉矶'],
+  ['UTC', '协调世界时'],
+]
+const retentionKinds = { todo: '待办', schedule: '日程', notification: '通知' }
+const dayMs = 24 * 60 * 60 * 1000
+
+function WorkspaceRetention({ workspace, retention, error, onRetry }) {
+  const policy = retention?.policy || workspace.retention
+  const count = retention?.expiringCount || 0
+  const warningDays = retention?.warningDays
+  const upcoming = retention?.expiringItems || []
+  return (
+    <div id="retention-group">
+      {retention ? <details className="study-upcoming" id="upcoming-disclosure" data-attention={count ? 'active' : 'quiet'}>
+        <summary className="study-upcoming-summary">
+          <Icon name="clock" />
+          <span className="study-upcoming-copy">
+            <strong id="upcoming-summary">{count ? `${count} 项临期事项` : `未来 ${warningDays} 天暂无临期事项`}</strong>
+            {count > 0 && <span>未来 {warningDays} 天 · 按到期时间排序</span>}
+          </span>
+          <span className="study-upcoming-action"><span>查看事项</span><Icon name="right" /></span>
+        </summary>
+        <div id="upcoming-items" className="study-upcoming-list" aria-live="polite">
+          {upcoming.map(item => {
+            const days = Math.ceil((Date.parse(item.expiresAt) - Date.now()) / dayMs)
+            return <article key={item.itemId} className="p507-upcoming-row" data-item-id={item.itemId} data-expires-at={item.expiresAt}>
+              <div className="p507-upcoming-copy">
+                <strong>{item.title}</strong>
+                <span>{retentionKinds[item.kind] || '事项'} · <time dateTime={item.expiresAt}>{
+                  formatDateTime(item.expiresAt, workspace.timeZone, { dateStyle: 'short', timeStyle: 'short' })
+                }</time></span>
+              </div>
+              <span className="p507-days-left">{days > 0 ? `${days} 天后到期` : '已到期'}</span>
+            </article>
+          })}
+          {!count && <p className="p507-empty">当前没有可查看的临期事项。</p>}
+          {count > upcoming.length && <p className="p507-empty">已显示最早到期的 {upcoming.length} 项。</p>}
+        </div>
+      </details> : <p className="p507-empty" role="status">
+        {error ? <>无法读取临期事项。{error} <button className="quiet-link" type="button" onClick={onRetry}>重新读取</button></>
+          : '正在读取临期事项…'}
+      </p>}
+
+      {policy && <>
+        <div className="study-setting-row" id="retention-default">
+          <div className="study-setting-label"><h3>默认留存</h3><p>从收到原文起计算，涵盖相关事项。</p></div>
+          <strong className="study-value numbers">{policy.businessDays} 天</strong>
+        </div>
+        {retention && <details className="study-rules" id="full-retention">
+          <summary>留存规则<Icon name="right" /></summary>
+          <dl>
+            <div><dt>待办和日程</dt><dd>完成或结束后再保留 {policy.activeGraceDays} 天，最长保留至收件后 {policy.activeMaxDays} 天。</dd></div>
+            <div><dt>审计</dt><dd>{policy.auditDays} 天</dd></div>
+            <div><dt>备份保留策略</dt><dd>{policy.backupDays} 天</dd></div>
+            <div><dt>已清除的来源</dt><dd>{policy.replayGuardDays} 天内阻止同一来源再次入箱。</dd></div>
+          </dl>
+        </details>}
+      </>}
+    </div>
+  )
+}
+
+function WorkspaceTimeZone({ workspace, onSaveWorkspace, describeError }) {
   const [draft, setDraft] = useWorkspaceDraft(workspace)
   const { saving, feedback, setFeedback, save } = useWorkspaceSave(workspace, onSaveWorkspace, describeError)
   const zoneSelectRef = useRef(null)
-  const previewInstantsRef = useRef(new Map())
-  if (!workspace) return <p className="banner" data-tone="warning" role="status">当前没有可查看的工作区。</p>
-
+  const previewInstant = useRef(null)
   const canManage = workspace.role === 'admin'
-  const timeZoneChanged = draft.timeZone !== workspace.timeZone
-  const activeTimeZones = optionsForTimeZone(draft.timeZone)
-  if (!previewInstantsRef.current.has(workspace.id)) {
-    previewInstantsRef.current.set(workspace.id, new Date().toISOString())
-  }
-  const nowIso = previewInstantsRef.current.get(workspace.id)
-  const formattedPreview = formatDateTime(nowIso, draft.timeZone, { dateStyle: 'short', timeStyle: 'short' })
-  const currentName = accountName(user)
-  const currentRole = workspaceRoleName(workspace)
+  const dirty = draft.timeZone !== workspace.timeZone
+  const choices = settingsTimeZones.some(([zone]) => zone === draft.timeZone)
+    ? settingsTimeZones : [...settingsTimeZones, [draft.timeZone, draft.timeZone]]
+
+  useEffect(() => {
+    if (!saving && feedback?.tone === 'success') zoneSelectRef.current?.focus({ preventScroll: true })
+  }, [saving, feedback])
 
   async function submit(event) {
     event.preventDefault()
-    if (!canManage || saving || !timeZoneChanged) return
-    const succeeded = await save({ timeZone: draft.timeZone })
-    if (succeeded) {
-      setDraft(current => ({ ...current, timeZone: draft.timeZone }))
-      zoneSelectRef.current?.focus({ preventScroll: true })
-    }
+    if (!canManage || saving || !dirty) return
+    await save({ timeZone: draft.timeZone })
+  }
+
+  function cancel() {
+    setFeedback(null)
+    setDraft({ timeZone: workspace.timeZone })
+    zoneSelectRef.current?.focus({ preventScroll: true })
   }
 
   return (
-    <div>
-      <header className="page-heading">
-        <div>
-          <h1>工作区设置</h1>
-          <p>设置时区并查看当前登录身份在此工作区的权限。</p>
+    <section className="study-section" id="display-section" aria-labelledby="display-title">
+      <h2 id="display-title">显示设置</h2>
+      <form className="study-setting-row" id="timezone-form" onSubmit={submit}>
+        <div className="study-setting-label">
+          <h3><label htmlFor="live-workspace-time-zone">工作区时区</label></h3>
+          <p id="timezone-description">影响原文时间、事项日期和日历显示。</p>
         </div>
-        <div className="page-actions">
-          <button className="button secondary" type="button" onClick={() => onSelectSection?.('setup')}><Icon name="web" />本地配置</button>
-        </div>
+        <select className="input" id="live-workspace-time-zone" name="timeZone" ref={zoneSelectRef}
+          value={draft.timeZone} disabled={!canManage || saving} aria-describedby="timezone-description"
+          onChange={event => {
+            previewInstant.current = new Date().toISOString()
+            setFeedback(null)
+            setDraft({ timeZone: event.target.value })
+          }}>
+          {choices.map(([zone, label]) => <option key={zone} value={zone}>{label === zone ? zone : `${label} · ${zone}`}</option>)}
+        </select>
+        {canManage && dirty && <div className="study-timezone-edit" id="timezone-edit-actions">
+          {previewInstant.current && <p>时间预览 <time className="numbers" dateTime={previewInstant.current}>
+            {formatDateTime(previewInstant.current, draft.timeZone, { dateStyle: 'short', timeStyle: 'short' })}
+          </time></p>}
+          <div className="study-actions">
+            <button className="button secondary" type="button" id="timezone-cancel" disabled={saving} onClick={cancel}>取消</button>
+            <button className="button primary" type="submit" id="timezone-save" disabled={saving}>{saving ? '正在保存…' : '保存时区'}</button>
+          </div>
+        </div>}
+        <p id="timezone-status" className="study-status" role="status" data-tone={feedback?.tone}>
+          {feedback?.tone === 'success' ? '工作区时区已保存。' : feedback?.message}
+        </p>
+      </form>
+    </section>
+  )
+}
+
+export function WorkspaceSettingsPage({ workspace, userId, csrfToken, operationCache, onSaveWorkspace, onPurgeSucceeded, describeError }) {
+  const data = useWorkspaceData({ workspace, userId, csrfToken, operationCache, onPurgeSucceeded, describeError })
+  if (!workspace) return <p className="banner" data-tone="warning" role="status">当前没有可查看的工作区。</p>
+
+  const exported = data.entries.export?.operation
+  const purged = data.entries.purge?.operation
+  const exportPending = hasPendingDataOperation(data.entries.export)
+  const purgePending = hasPendingDataOperation(data.entries.purge)
+  const pageFeedback = data.dialog.mode ? null : data.dialog.feedback
+
+  function exportAction() {
+    if (exportPending) data.retry('export')
+    else data.show('export')
+  }
+
+  function purgeAction() {
+    if (purgePending) data.retry('purge')
+    else data.show('purge')
+  }
+
+  return (
+    <>
+      <header className="study-heading">
+        <h2 id="workspace-settings-title" className="interface-section-title">工作区设置</h2>
+        <p><strong id="workspace-data-name">{workspace.name}</strong><span aria-hidden="true"> / </span> 数据管理与显示设置</p>
       </header>
-      <div className="workspace-settings">
-        <section className="panel workspace-panel" aria-labelledby="live-workspace-time-title">
-          <header className="workspace-panel-head">
-            <span className="workspace-panel-icon"><Icon name="clock" /></span>
-            <div><h2 id="live-workspace-time-title">显示时区</h2><p className="small muted">应用于工作区日期、原文时间和日历。</p></div>
-          </header>
-          <form className="workspace-zone-form" onSubmit={submit}>
-            <label className="field" htmlFor="live-workspace-time-zone">工作区时区
-              <select className="input" id="live-workspace-time-zone" ref={zoneSelectRef} value={draft.timeZone} disabled={!canManage || saving}
-                aria-describedby="live-workspace-zone-help" onChange={event => { setFeedback(null); setDraft(current => ({ ...current, timeZone: event.target.value })) }}>
-                {activeTimeZones.map(([zone, label]) => <option key={zone} value={zone}>{label} · {zone}</option>)}
-              </select>
-              <small id="live-workspace-zone-help">更改仅在保存后生效。</small>
-            </label>
-            <div className="workspace-zone-preview">
-              <span className="small muted">演示时刻预览</span>
-              <time className="numbers" dateTime={nowIso}>{formattedPreview}</time>
+      <section className="study-section" id="data-section" aria-labelledby="data-title">
+        <h2 id="data-title">工作区数据</h2>
+        <WorkspaceRetention workspace={workspace} retention={data.retention} error={data.retentionError} onRetry={data.reloadRetention} />
+        <div className="study-setting-row study-setting-divider">
+          <div className="study-setting-label"><h3>导出记录</h3><p>将你可查看的原文、事项和历史保存为 JSON。</p></div>
+          {data.canManage ? <>
+            <div id="export-actions" className="study-actions">
+              <button className="button secondary" type="button" onClick={exportAction}
+                disabled={Boolean(data.processingKind && (!exportPending || data.processingKind !== 'export'))}>
+                {exportPending ? '查看导出进度' : '导出可查看记录'}
+              </button>
             </div>
-            {!canManage && <p className="small muted">当前账号为成员，时区由工作区管理员修改。</p>}
-            <SaveFeedback feedback={feedback} id="live-workspace-zone-feedback" />
-            <div className="workspace-zone-actions">
-              <span className="small muted" role="status">{timeZoneChanged ? `当前仍使用 ${timeZoneLabels.get(workspace.timeZone) || workspace.timeZone}` : '时区已应用'}</span>
-              {canManage && <button className={`button ${timeZoneChanged && !saving ? 'primary' : 'secondary'}`} type="submit" disabled={saving || !timeZoneChanged}>
-                {saving ? '正在保存…' : '保存时区'}
-              </button>}
+            <div id="export-status" className="study-status" aria-live="polite">
+              {data.exportReady && <section className="p507-status-card" aria-label="导出已生成">
+                <strong>导出已生成 · {exported.result.recordCount} 条记录</strong>
+                <p>{formatDateTime(exported.result.expiresAt, workspace.timeZone, { dateStyle: 'short', timeStyle: 'short' })} 前可领取。</p>
+                <button className="button primary compact" type="button" disabled={data.dialog.busy} onClick={data.download}>下载 JSON</button>
+              </section>}
+              {data.exportWarning && <div className="banner" data-tone="warning" role="status">{data.exportWarning}</div>}
+              {exported?.problem && <div className="banner" data-tone="danger" role="status">{exported.problem.detail}</div>}
+              {pageFeedback?.kind === 'export' && !exported?.problem && <div className="banner" data-tone={pageFeedback.tone} role="status">{pageFeedback.message}</div>}
             </div>
-          </form>
-        </section>
+          </> : <p id="management-access" className="study-status">导出和清除由有数据管理权限的成员操作。</p>}
+        </div>
+      </section>
 
-        <section className="panel workspace-panel" aria-labelledby="live-workspace-identity-title">
-          <header className="workspace-panel-head">
-            <span className="workspace-panel-icon" data-tone="purple"><Icon name="user" /></span>
-            <div><h2 id="live-workspace-identity-title">当前登录身份</h2><p className="small muted">账户身份由登录会话确定，此处不会切换或提升权限。</p></div>
-          </header>
-          <div className="workspace-role-options" aria-label="当前账户权限">
-            <div className="workspace-role-choice" aria-current="true">
-              <span className="workspace-role-avatar" data-role={workspace.role === 'admin' ? 'admin' : 'member'} aria-hidden="true">{[...currentName][0]}</span>
-              <span className="workspace-role-copy"><strong>{currentName} <span>{currentRole}</span></strong>
-                <span>{canManage ? '可管理当前工作区设置。' : '可查看当前工作区设置。'}</span></span>
-              <span className="workspace-role-current">当前账号</span>
-            </div>
-          </div>
-        </section>
+      <WorkspaceTimeZone workspace={workspace} onSaveWorkspace={onSaveWorkspace} describeError={describeError} />
 
-        <section className="panel workspace-panel workspace-data" aria-labelledby="live-workspace-demo-title">
-          <header className="workspace-panel-head">
-            <span className="workspace-panel-icon" data-tone="green"><Icon name="inbox" /></span>
-            <div><h2 id="live-workspace-demo-title">离线原型演示</h2><p className="small muted">身份切换、演示记录导出和清空仅在隔离的离线原型中可用。</p></div>
-          </header>
-          <div className="workspace-data-row">
-            <div><h3>打开离线演示设置</h3><p className="small muted">演示数据与当前登录会话和真实工作区记录分开保存。</p></div>
-            <button className="button secondary" type="button" onClick={() => onOpenDemo?.('workspace')}>打开工作区演示</button>
+      {data.canManage && <section className="study-section study-danger" id="danger-section" aria-labelledby="danger-title">
+        <h2 id="danger-title">危险操作</h2>
+        <div className="study-setting-row">
+          <div className="study-setting-label"><h3>清除工作区数据</h3><p>删除本工作区的业务记录。成员和连接设置会保留。</p></div>
+          <div id="purge-actions" className="study-actions">
+            <button className={`button ${purgePending ? 'secondary' : 'danger'}`} type="button" onClick={purgeAction}
+              disabled={Boolean(data.processingKind && (!purgePending || data.processingKind !== 'purge'))}>
+              {purgePending ? '查看清除进度' : '清除工作区数据'}
+            </button>
           </div>
-        </section>
-      </div>
-    </div>
+          <div id="purge-status" className="study-status" aria-live="polite">
+            {purged?.state === 'succeeded' && <section className="p507-status-card" aria-label="清除结果">
+              <strong>已清除「{workspace.name}」的业务数据</strong>
+              <p>审计编号 {purged.result.auditId}。成员和连接设置已保留。</p>
+              {purged.result.backupReviewRequired && <div className="banner" data-tone="warning" role="status">有历史备份待核对。恢复前须重新应用本次清除记录。</div>}
+            </section>}
+            {purged?.problem && <div className="banner" data-tone="danger" role="status">{purged.problem.detail}</div>}
+            {pageFeedback?.kind === 'purge' && !purged?.problem && <div className="banner" data-tone={pageFeedback.tone} role="status">{pageFeedback.message}</div>}
+          </div>
+        </div>
+      </section>}
+
+      <WorkspaceDataDialog {...data.dialog} />
+    </>
   )
 }

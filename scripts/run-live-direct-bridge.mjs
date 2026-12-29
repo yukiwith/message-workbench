@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
@@ -13,8 +13,8 @@ import { createLiveDirectBridge } from '../server/bridge/live-direct.mjs'
 import { readWeComGroups } from '../server/bridge/wecom-groups.mjs'
 import { resolveBridgeConnectionIds } from '../server/bridge/wecom-scope.mjs'
 import { startWeComTransport } from '../server/bridge/wecom-transport.mjs'
-import { startWeChatTransport } from '../server/bridge/wechat-transport.mjs'
 import { createChallengeProofHandler, createWeComModeController, selectWeComRuntimeMode } from './live-wecom-binding.mjs'
+import { createLiveWeChatRuntime } from './live-wechat-runtime.mjs'
 import { isProviderId } from '../server/core/validation.mjs'
 import { localConfig, openDataDirectory } from '../server/local/directory.mjs'
 import { createLocalWeComPauseVerifier } from '../server/local/wecom-config.mjs'
@@ -36,12 +36,12 @@ function installedPlugin(projects, prefix, packageName) {
   return { version, require: createRequire(manifestPath) }
 }
 
-function readTargets(dataDir, keys = loadBridgeKeys(dataDir)) {
+function readTargets(dataDir, keys, weComOnly) {
   const db = new DatabaseSync(join(dataDir, 'workbench.sqlite'), { readOnly: true })
   try {
     const lookup = db.prepare(`SELECT c.channel, c.provider_account_id AS accountId,
       c.status, c.workspace_id AS workspaceId, c.authorization_version AS authorizationVersion,
-      c.gateway_plugin_version AS gatewayPluginVersion
+      c.gateway_plugin_version AS gatewayPluginVersion, c.updated_at AS updatedAt, c.revoke_started_at AS revokeStartedAt
       FROM connections c WHERE c.id = ?`)
     const hasWeComBinding = db.prepare('SELECT 1 FROM wecom_bindings WHERE connection_id = ?')
     const targets = new Map()
@@ -52,16 +52,17 @@ function readTargets(dataDir, keys = loadBridgeKeys(dataDir)) {
         if (connectionIds.size !== 1) throw new Error('实测桥接的每把密钥须限定一条连接。')
         const [anchorId] = connectionIds
         anchor = lookup.get(anchorId)
+        if (weComOnly && anchor?.channel === 'wechat') continue
         const resolvedIds = resolveBridgeConnectionIds(db, connectionIds)
         if (!anchor || !(resolvedIds instanceof Set) || resolvedIds.size !== 1) {
           throw new Error('实测桥接的连接锚点未解析为唯一目标。')
         }
         const [id] = resolvedIds
         const connection = lookup.get(id)
-        const weComRevocation = connection?.channel === 'wecom' && revokedStates.has(connection.status)
         if (!connection || connection.channel !== anchor.channel || connection.workspaceId !== anchor.workspaceId
             || !['wecom', 'wechat'].includes(connection.channel) || targets.has(connection.channel)
-            || (!weComRevocation && !['binding_pending', 'disabled', 'enabled'].includes(connection.status))) {
+            || (!revokedStates.has(connection.status) && !['binding_pending', 'disabled', 'enabled'].includes(connection.status)
+              && !(connection.channel === 'wechat' && connection.status === 'expired'))) {
           throw new Error('实测桥接需要两路各自唯一的本机连接及可识别的状态。')
         }
         targets.set(connection.channel, {
@@ -75,8 +76,8 @@ function readTargets(dataDir, keys = loadBridgeKeys(dataDir)) {
     }
     let wecom = targets.get('wecom')
     const wechat = targets.get('wechat')
-    if (!wechat) throw new Error('实测桥接需要个人微信本机连接。')
-    if (wecom && wecom.workspaceId !== wechat.workspaceId) {
+    if (!weComOnly && !wechat) throw new Error('实测桥接需要个人微信本机连接。')
+    if (wecom && wechat && wecom.workspaceId !== wechat.workspaceId) {
       wecomError = new Error('企微与个人微信须位于同一工作区。')
       wecom = null
     }
@@ -137,42 +138,20 @@ function readWeComPeer(dataDir, connectionId) {
   }
 }
 
-function verifiedWeChatPeer(personalDir, accountId, userId) {
-  const contextPath = join(personalDir, 'accounts', `${accountId}.context-tokens.json`)
-  try {
-    const contexts = readJson(contextPath)
-    return typeof contexts?.[userId] === 'string' && contexts[userId]
-      ? statSync(contextPath).mtime.toISOString() : null
-  } catch (error) {
-    if (error.code === 'ENOENT') return null
-    throw error
-  }
-}
-
 async function main() {
   if (process.platform !== 'win32' || !process.env.APPDATA) throw new Error('实测入口需要 Windows 上已配置的 OpenClaw。')
   if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('实时桥接需要正常的 TLS 证书验证。')
 
+  const weComOnly = process.argv.includes('--wecom-only')
   const { port, dataDir } = localConfig()
   const bridgeKeys = loadBridgeKeys(dataDir)
-  let { wecom, wechat, wecomError } = readTargets(dataDir, bridgeKeys)
+  const initialTargets = readTargets(dataDir, bridgeKeys, weComOnly)
+  let { wecom, wecomError } = initialTargets
   const sourceTimeAllowed = process.env.WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME === '1'
   const clawDir = process.env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw')
   const configPath = process.env.OPENCLAW_CONFIG_PATH || join(clawDir, 'openclaw.json')
   if (!isAbsolute(clawDir) || !isAbsolute(configPath)) throw new Error('OpenClaw 的运行路径须为本机绝对路径。')
   const verifyLocalWeComPaused = createLocalWeComPauseVerifier()
-
-  const personalDir = join(clawDir, 'openclaw-weixin')
-  const accounts = readJson(join(personalDir, 'accounts.json'))
-  if (!Array.isArray(accounts) || accounts.length !== 1 || typeof accounts[0] !== 'string'
-      || !/^[A-Za-z0-9_-]+$/u.test(accounts[0])) throw new Error('当前需要唯一且已扫码的个人微信测试账号。')
-  const [accountId] = accounts
-  const account = readJson(join(personalDir, 'accounts', `${accountId}.json`))
-  const personalOrigin = URL.parse(account.baseUrl)
-  if (!isProviderId(account.userId) || typeof account.token !== 'string' || !account.token
-      || personalOrigin?.origin !== 'https://ilinkai.weixin.qq.com'
-      || (wechat.accountId !== null && wechat.accountId !== accountId)) throw new Error('个人微信账号或绑定本人标识无效。')
-  const personalPeerVerifiedAt = verifiedWeChatPeer(personalDir, accountId, account.userId)
 
   const clawCli = join(process.env.APPDATA, 'npm', 'node_modules', 'openclaw', 'openclaw.mjs')
   const childOptions = { windowsHide: true, timeout: 10_000, maxBuffer: 2 * 1024 * 1024 }
@@ -180,8 +159,6 @@ async function main() {
   const gatewayVersion = versionText.trim()
 
   const projects = join(clawDir, 'npm', 'projects')
-  const personalPlugin = installedPlugin(projects, 'tencent-weixin-openclaw-weixin-', '@tencent-weixin/openclaw-weixin')
-
   const origin = `http://127.0.0.1:${port}`
   const localBridges = []
   const transports = new Set()
@@ -198,14 +175,22 @@ async function main() {
     return JSON.parse(stdout)
   }
 
-  function checkOwnership(checkWeCom, botId) {
+  function checkWeComOwnership(botId) {
     return checkProviderOwnership({ readStatus: () => callGateway('channels.status'),
-      checkWeCom: () => checkWeCom, wechatAccountId: accountId, signal, record: log,
+      checkWeChat: false, signal, record: log,
       verifyWeComPaused: botId && verifyLocalWeComPaused ? () => verifyLocalWeComPaused({ botId }) : undefined })
   }
 
+  const wechatRuntime = weComOnly ? null : createLiveWeChatRuntime({
+    clawDir, credentialsDirectory: process.env.OPENCLAW_OAUTH_DIR?.trim(), gatewayVersion, clientFor, signal, record: log,
+    getPluginVersion: () => installedPlugin(projects, 'tencent-weixin-openclaw-weixin-', '@tencent-weixin/openclaw-weixin').version,
+    checkOwnership(wechatAccountId, allowMissingWeChat = false) {
+      return checkProviderOwnership({ readStatus: () => callGateway('channels.status'),
+        checkWeCom: () => false, wechatAccountId, allowMissingWeChat, signal, record: log })
+    },
+  })
+
   let release
-  let personalTransport
   let companyPlugin
   let lastBindingReport = new Map()
   let lastRevocationAttempt = new Map()
@@ -307,7 +292,7 @@ async function main() {
     ownershipTargetId = target.id
     ownershipFingerprint = fingerprint
     ownershipCheckedAt = current
-    ownershipResult = await checkOwnership(true, botId)
+    ownershipResult = await checkWeComOwnership(botId)
     return ownershipResult
   }
 
@@ -648,45 +633,29 @@ async function main() {
     const runtimeLock = openDataDirectory(join(dataDir, 'direct-bridge-runtime'))
     release = () => runtimeLock.close()
 
-    const initialOwnership = await checkOwnership(false)
-    if (initialOwnership === 'conflict') throw new Error('须先在 Gateway 停止个人微信测试账号的原收发进程。')
-    if (initialOwnership === 'unavailable') throw new Error('无法核验 OpenClaw 中个人微信测试账号的运行状态。')
-
-    const personalBridge = bridgeFor(wechat, { providerAccountId: accountId, senderId: account.userId,
-      pluginVersion: personalPlugin.version, verifiedAt: personalPeerVerifiedAt })
-
-    personalTransport = startWeChatTransport({ accountId, baseUrl: account.baseUrl, token: account.token,
-      cursorPath: join(personalDir, 'accounts', `${accountId}.sync.json`), allowedSenderId: account.userId,
-      signal, ...personalBridge, onError: error => log({ channel: 'wechat', action: 'transport_error',
-        code: typeof error?.code === 'string' && /^WECHAT_[A-Z_]+$/u.test(error.code) ? error.code : undefined }) })
-    transports.add(personalTransport)
-    void personalTransport.done.then(stop, stop)
     log({ action: 'live_bridge_started' })
     if (wecomError) log({ channel: 'wecom', action: 'target_unavailable' })
 
     while (!signal.aborted) {
       await delay(2_000, undefined, { signal })
       try {
-        const currentTargets = readTargets(dataDir, bridgeKeys)
+        const currentTargets = readTargets(dataDir, bridgeKeys, weComOnly)
         wecom = currentTargets.wecom
-        wechat = currentTargets.wechat
         wecomError = currentTargets.wecomError
-        await reconcileWeCom(wecom)
+        const [wechatResult, wecomResult] = await Promise.allSettled([
+          wechatRuntime?.reconcile(currentTargets.wechat), reconcileWeCom(wecom),
+        ])
+        if (wechatResult.status === 'rejected') log({ channel: 'wechat', action: 'reconcile_failed' })
+        if (wecomResult.status === 'rejected') throw wecomResult.reason
       } catch (error) {
         await stopWeComMode(wecomModes.current?.targetId)
         log({ channel: 'wecom', action: 'reconcile_failed', httpStatus: error.status ?? 0 })
       }
 
       if (Date.now() - ownershipCheckedAt >= 30_000) {
-        const personalOwnership = await checkOwnership(false)
-        if (personalOwnership !== 'exclusive') {
-          log({ channel: 'wechat', action: personalOwnership === 'conflict'
-            ? 'provider_ownership_changed' : 'provider_ownership_unavailable' })
-          break
-        }
         const runtime = wecomModes.current
         if (runtime) {
-          const ownership = await checkOwnership(true, runtime.providerAccountId)
+          const ownership = await checkWeComOwnership(runtime.providerAccountId)
           ownershipCheckedAt = Date.now()
           ownershipTargetId = runtime.targetId
           ownershipResult = ownership
@@ -696,7 +665,7 @@ async function main() {
             const closed = await stopWeComMode(runtime.targetId)
             if (closed && runtime.mode === 'challenge') {
               try {
-                const target = readTargets(dataDir, bridgeKeys).wecom
+                const target = readTargets(dataDir, bridgeKeys, weComOnly).wecom
                 if (target?.id === runtime.targetId) {
                   const bindingClient = clientFor(target)
                   const binding = await getBinding(bindingClient, target).catch(() => null)
@@ -717,7 +686,7 @@ async function main() {
     if (!signal.aborted || error.name !== 'AbortError') throw error
   } finally {
     stop()
-    await wecomModes.stop()
+    await Promise.allSettled([wechatRuntime?.stop(), wecomModes.stop()])
     await Promise.allSettled([...transports].map(transport => Promise.resolve().then(() => transport.stop())))
     await Promise.allSettled(localBridges.map(bridge => bridge.stop()))
     release?.()

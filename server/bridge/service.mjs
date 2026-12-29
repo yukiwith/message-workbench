@@ -5,6 +5,7 @@ import { conversationQueryCommand } from '../core/conversation-queries.mjs'
 import { validateMessageText } from '../core/messages.mjs'
 import { isProviderId, readTimestamp } from '../core/validation.mjs'
 import { inWriteTransaction } from '../storage/sqlite.mjs'
+import { createClearedSources } from '../storage/cleared-sources.mjs'
 import { createBridgeAuthenticator } from './auth.mjs'
 import { createBridgeDeliveries } from './deliveries.mjs'
 
@@ -128,6 +129,7 @@ export function createBridgeService(db, {
     isConnectionInScope: (key, connectionId) => isConnectionInScope(db, resolveBridgeConnectionIds, key, connectionId),
     now,
   })
+  const clearedSources = createClearedSources(db)
 
   return {
     authenticate: createBridgeAuthenticator(db, keys, { now }),
@@ -204,6 +206,12 @@ export function createBridgeService(db, {
         }
 
         const contentHash = bridgeDigest('content', [providerAccountId, providerSenderId, conversationType, occurredAt, text, attachmentState])
+        const timestamp = now()
+        const messageSource = [workspaceId, channel, connectionId, providerConversationId, providerMessageId]
+        if (clearedSources.has('bridge', [workspaceId, connectionId, sourceKey], timestamp)
+            || clearedSources.has('message', messageSource, timestamp)) {
+          throw new ApiError(409, 'SOURCE_CLEARED', '该来源对应的原文已清除，不能再次收件。')
+        }
         const prior = findEvent.get(workspaceId, connectionId, sourceKey)
         if (prior) {
           if (prior.message_id && !messages.hasStoredMessage(workspaceId, prior.message_id)) {
@@ -215,7 +223,6 @@ export function createBridgeService(db, {
           return { statusCode: 200, view: ingressResult(prior, true) }
         }
 
-        const timestamp = now()
         const windowStart = timestamp - windowMs
         checkRate(countConnectionEvents.get(connectionId, windowStart), eventsPerConnection, timestamp)
         if (command && source.user_id) {

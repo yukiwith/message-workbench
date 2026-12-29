@@ -11,7 +11,7 @@ import {
 } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 
-const pluginVersion = '2.4.10'
+export const WECHAT_PLUGIN_VERSION = '2.4.10'
 const appId = 'bot'
 const messageType = { user: 1, bot: 2 }
 const itemType = { text: 1 }
@@ -179,7 +179,7 @@ function randomWechatUin() {
 }
 
 function headersFor(token) {
-  const [major = 0, minor = 0, patch = 0] = pluginVersion.split('.').map(value => Number.parseInt(value, 10))
+  const [major = 0, minor = 0, patch = 0] = WECHAT_PLUGIN_VERSION.split('.').map(value => Number.parseInt(value, 10))
   const clientVersion = ((major & 0xff) << 16) | ((minor & 0xff) << 8) | (patch & 0xff)
   return {
     'content-type': 'application/json',
@@ -203,6 +203,9 @@ async function readResponse(response, operation) {
     throw transportError(`Weixin ${operation} attempted a redirect.`, 'WECHAT_REDIRECT_REJECTED', true)
   }
   if (!response.ok) {
+    if (operation === 'getUpdates' && (response.status === 401 || response.status === 403)) {
+      throw transportError('Weixin getUpdates rejected the account token.', 'WECHAT_TOKEN_STALE', true)
+    }
     const fatal = response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429
     throw transportError(`Weixin ${operation} failed with HTTP ${response.status}.`, 'WECHAT_HTTP_ERROR', fatal)
   }
@@ -268,6 +271,15 @@ function isTextDirectUserMessage(message) {
   return message.item_list[0]?.type === itemType.text
 }
 
+function isJsonObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function hasAcceptedApiStatus(value) {
+  return isJsonObject(value)
+    && ['ret', 'errcode'].every(field => !Object.hasOwn(value, field) || value[field] === 0)
+}
+
 function normalizedMessage(message, receivedAt, signal, fetchImpl, baseUrl, token) {
   const providerSenderId = validateProviderId(message.from_user_id, 'from_user_id')
   const providerConversationId = providerSenderId
@@ -286,19 +298,17 @@ function normalizedMessage(message, receivedAt, signal, fetchImpl, baseUrl, toke
     throw transportError('Weixin text message is missing text.', 'WECHAT_INVALID_MESSAGE', true)
   }
   const contextToken = message.context_token
-  if (typeof contextToken !== 'string' || contextToken.trim().length === 0) {
-    throw transportError('Weixin direct message has no reply context token.', 'WECHAT_CONTEXT_MISSING', true)
-  }
-
-  let replyAttempted = false
-  return {
+  const event = {
     providerSenderId,
     providerConversationId,
     providerMessageId,
     text,
     occurredAt: message.create_time_ms,
     receivedAt,
-    reply: async replyText => {
+  }
+  if (typeof contextToken === 'string' && contextToken.trim().length > 0) {
+    let replyAttempted = false
+    event.reply = async replyText => {
       if (replyAttempted) throw transportError('A Weixin message reply may only be attempted once.', 'WECHAT_REPLY_ALREADY_ATTEMPTED', true)
       if (signal.aborted) throw transportError('Weixin transport was stopped.', 'WECHAT_ABORTED', true)
       if (typeof replyText !== 'string' || replyText.length === 0 || [...replyText].length > 4000) {
@@ -325,10 +335,10 @@ function normalizedMessage(message, receivedAt, signal, fetchImpl, baseUrl, toke
             item_list: [{ type: itemType.text, text_item: { text: replyText } }],
             context_token: contextToken,
           },
-          base_info: { channel_version: pluginVersion, bot_agent: 'OpenClaw' },
+          base_info: { channel_version: WECHAT_PLUGIN_VERSION, bot_agent: 'OpenClaw' },
         },
       })
-      if (response?.ret && response.ret !== 0) {
+      if (!hasAcceptedApiStatus(response)) {
         throw transportError('Weixin sendMessage was not acknowledged by the platform.', 'WECHAT_SEND_NOT_ACKNOWLEDGED', true)
       }
       return {
@@ -338,8 +348,9 @@ function normalizedMessage(message, receivedAt, signal, fetchImpl, baseUrl, toke
           ? { providerMessageId: response.message_id.trim() }
           : {}),
       }
-    },
+    }
   }
+  return event
 }
 
 async function invoke(callback, ...args) {
@@ -412,9 +423,9 @@ export function startWeChatTransport(input) {
     await invoke(options.onOnline)
   }
 
-  const reportOffline = async error => {
+  const reportOffline = async (error, force = false) => {
     online = false
-    if (offlineReported) return
+    if (offlineReported && !force) return
     offlineReported = true
     await invoke(options.onOffline, error)
   }
@@ -434,18 +445,19 @@ export function startWeChatTransport(input) {
             operation: 'getUpdates',
             body: {
               get_updates_buf: cursor,
-              base_info: { channel_version: pluginVersion, bot_agent: 'OpenClaw' },
+              base_info: { channel_version: WECHAT_PLUGIN_VERSION, bot_agent: 'OpenClaw' },
             },
           })
-          if (!response || typeof response !== 'object'
-              || (response.ret !== undefined && response.ret !== 0)
-              || (response.errcode !== undefined && response.errcode !== 0)) {
-            const stale = response?.ret === -14 || response?.errcode === -14
+          const stale = response?.ret === -14 || response?.errcode === -14
+          if (stale) {
             throw transportError(
-              'Weixin getUpdates returned an unsuccessful platform status.',
-              stale ? 'WECHAT_TOKEN_STALE' : 'WECHAT_API_ERROR',
-              stale,
+              'Weixin getUpdates rejected the account token.',
+              'WECHAT_TOKEN_STALE',
+              true,
             )
+          }
+          if (!hasAcceptedApiStatus(response)) {
+            throw transportError('Weixin getUpdates returned an unsuccessful platform status.', 'WECHAT_API_ERROR')
           }
           if (response.msgs !== undefined && !Array.isArray(response.msgs)) {
             throw transportError('Weixin getUpdates returned an invalid message list.', 'WECHAT_INVALID_RESPONSE', true)
@@ -453,16 +465,16 @@ export function startWeChatTransport(input) {
         } catch (error) {
           if (controller.signal.aborted) break
           await invoke(options.onError, error)
+          if (error?.code === 'WECHAT_TOKEN_STALE') {
+            await reportOffline(error, true)
+            break
+          }
           await reportOffline(error)
           consecutiveFailures++
-          const delayMs = error?.code === 'WECHAT_TOKEN_STALE'
-            ? 60 * 60 * 1000
-            : retryDelay(consecutiveFailures - 1)
-          await waitForRetry(controller.signal, delayMs)
+          await waitForRetry(controller.signal, retryDelay(consecutiveFailures - 1))
           continue
         }
 
-        consecutiveFailures = 0
         if (Number.isFinite(response.longpolling_timeout_ms) && response.longpolling_timeout_ms > 0) {
           pollTimeoutMs = Math.min(maxPollTimeoutMs, Math.max(1_000, response.longpolling_timeout_ms))
         }
@@ -495,7 +507,6 @@ export function startWeChatTransport(input) {
               callbackFailure = transportError(
                 'The Weixin inbound callback failed; the cursor was not advanced.',
                 'WECHAT_CALLBACK_FAILED',
-                true,
               )
               break
             }
@@ -503,14 +514,15 @@ export function startWeChatTransport(input) {
           if (controller.signal.aborted) break
           if (callbackFailure) {
             await invoke(options.onError, callbackFailure)
-            await reportOffline(callbackFailure)
-            await waitUntilStopped(controller.signal)
-            break
+            // The provider subscription is still active. Retry the batch using the last committed cursor.
+            await waitForRetry(controller.signal, retryDelay(consecutiveFailures++))
+            continue
           }
           const nextCursor = response.get_updates_buf
           if (typeof nextCursor === 'string' && nextCursor.length > 0 && nextCursor !== cursor) {
             cursor = persistCursor(cursorPath, cursor, nextCursor)
           }
+          consecutiveFailures = 0
         } catch (error) {
           await invoke(options.onError, error)
           await reportOffline(error)

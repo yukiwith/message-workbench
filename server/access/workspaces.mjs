@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { retentionPolicy } from '../storage/data-retention.mjs'
 import { inWriteTransaction } from '../storage/sqlite.mjs'
 import { workspacePermissions } from './permissions.mjs'
 import { ApiError, checkVersion, forbidden, notFound } from './problem.mjs'
-
-const retention = Object.freeze({ businessDays: 90, activeMaxDays: 365, auditDays: 180, backupDays: 14, replayGuardDays: 30 })
 
 function assignedPermissions(row) {
   const values = JSON.parse(row.permissions_json)
@@ -13,7 +12,7 @@ function assignedPermissions(row) {
 function workspaceView(row) {
   return {
     id: row.id, name: row.name, timeZone: row.time_zone, role: row.role,
-    permissions: assignedPermissions(row), version: row.version, retention,
+    permissions: assignedPermissions(row), version: row.version, retention: retentionPolicy,
   }
 }
 
@@ -43,7 +42,7 @@ function ianaTimeZone(input) {
 
 export function createWorkspaceService(db, { paginate, idempotentCreate, recordAudit, now = Date.now }) {
   const membershipSelect = `
-    SELECT w.id, w.name, w.time_zone, w.version, m.role, m.permissions_json
+    SELECT w.id, w.name, w.time_zone, w.version, m.role, m.permissions_json, m.version AS membership_version
     FROM memberships m JOIN workspaces w ON w.id = m.workspace_id JOIN users u ON u.id = m.user_id
     WHERE m.user_id = ? AND m.status = 'active' AND u.status = 'active'
   `

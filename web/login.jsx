@@ -98,7 +98,7 @@ export function LoginPage({ busy, error, onSubmit, onRetry }) {
             </button>
           </form>
 
-          <div className="login-demo">
+          <div className="login-help">
             <details className="auth-password-help">
               <summary>管理员口令恢复</summary>
               <p>空数据目录首次初始化时，随机口令在交互终端显示一次。若没有保存，在启动终端按 <kbd>Ctrl+C</kbd> 停止服务，再运行下面的命令。</p>

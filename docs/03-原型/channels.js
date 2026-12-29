@@ -163,7 +163,7 @@
           </div>
           <div class="channel-session-flags">${flags}</div>
         </div>
-        ${trialMode ? `<button class="button quiet compact channel-session-trial" type="button" data-action="channel-try-session" data-channel="${escaped(ctx, channel.id)}" data-session="${escaped(ctx, session.id)}" data-mode="${trialMode}" aria-label="试用${escaped(ctx, session.name || session.id)}">试用会话</button>` : ''}
+        ${trialMode ? `<button class="button quiet compact channel-session-trial" type="button" data-action="channel-try-session" data-channel="${escaped(ctx, channel.id)}" data-session="${escaped(ctx, session.id)}" data-mode="${trialMode}" aria-label="${ctx.groupedSettings ? '试用会话 ' : '试用'}${escaped(ctx, session.name || session.id)}">试用会话</button>` : ''}
       </div>
     `
   }

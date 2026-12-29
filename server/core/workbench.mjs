@@ -15,7 +15,7 @@ function utcTimestamp(value, field) {
   return text
 }
 
-function validateExtraction(draft, originalText) {
+export function validateExtraction(draft, originalText) {
   if (draft?.kind === 'unprocessed') {
     return { kind: 'unprocessed', reason: requiredText(draft.reason, 'reason') }
   }

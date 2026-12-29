@@ -27,9 +27,9 @@ function monthCells(month) {
   return Array.from({ length: count }, (_, index) => addDays(`${month}-01`, index - offset))
 }
 
-export function CalendarPage({ workspace, selectedDay, onSelectDay, onOpenMessage, reloadKey, describeError }) {
+export function CalendarPage({ workspace, selectedDay, onSelectDay, onOpenMessage, reloadKey, describeError, apiPrefix, asOf }) {
   const { id, timeZone } = workspace
-  const today = formatDateTimeLocal(new Date(), timeZone).slice(0, 10)
+  const today = formatDateTimeLocal(asOf ? new Date(asOf) : new Date(), timeZone).slice(0, 10)
   const day = selectedDay || today
   const month = day.slice(0, 7)
   const cells = monthCells(month)
@@ -42,7 +42,7 @@ export function CalendarPage({ workspace, selectedDay, onSelectDay, onOpenMessag
 
   useEffect(() => {
     const controller = new AbortController()
-    listAll(workspacePath(id, '/items'), {
+    listAll(apiPrefix ? workspacePath(id, '/items').replace('/api/v1', apiPrefix) : workspacePath(id, '/items'), {
       query: { kind: 'schedule', from, to },
       signal: controller.signal,
     }).then(items => {
@@ -59,7 +59,7 @@ export function CalendarPage({ workspace, selectedDay, onSelectDay, onOpenMessag
       if (!controller.signal.aborted) setList({ scope, retry, events: [], error: describeError(error) })
     })
     return () => controller.abort()
-  }, [id, from, to, timeZone, scope, retry, describeError])
+  }, [id, from, to, timeZone, scope, retry, describeError, apiPrefix])
 
   const current = list?.scope === scope && list.retry === retry ? list : null
   const entriesFor = date => (current?.events ?? []).filter(({ start, finish }) => date >= start && date <= finish)
@@ -82,7 +82,7 @@ export function CalendarPage({ workspace, selectedDay, onSelectDay, onOpenMessag
           <h2>{year} 年 {Number(monthNumber)} 月</h2>
           <div className="inline month-toolbar">
             <button type="button" className="button icon-only" aria-label="上个月" onClick={() => moveMonth(-1)}><Icon name="left" /></button>
-            <button type="button" className="button secondary compact" onClick={() => onSelectDay(today)}>今天</button>
+            <button type="button" className="button secondary compact" onClick={() => onSelectDay(today)}>{asOf ? "备份日期" : "今天"}</button>
             <button type="button" className="button icon-only" aria-label="下个月" onClick={() => moveMonth(1)}><Icon name="right" /></button>
           </div>
         </div>

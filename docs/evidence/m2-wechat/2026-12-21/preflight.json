@@ -1,0 +1,74 @@
+{
+  "case": "M2-WECHAT",
+  "date": "2026-12-21",
+  "displayTimeZone": "Asia/Shanghai",
+  "status": "awaiting_authorized_peer_message",
+  "build": {
+    "commit": "059033d",
+    "openClaw": "2026.12.12 (7ee53db)",
+    "wechatPlugin": "2.4.10",
+    "sqliteSchema": 8
+  },
+  "workbench": {
+    "connectionRegisteredInWebAt": "2026-12-21T14:56:57.166+08:00",
+    "connection": "…e0cd3c",
+    "status": "binding_pending",
+    "health": "ready",
+    "healthCheckedAt": "2026-12-21T15:04:46.402+08:00"
+  },
+  "gateway": {
+    "checkedAt": "2026-12-21T15:04:46.402+08:00",
+    "reportedWechatAccounts": 0,
+    "runningWechatAccounts": 0,
+    "firstQrProcessExitCode": 1,
+    "retryQrReadyAt": "2026-12-21T15:02:25.466+08:00"
+  },
+  "bindingFollowUp": {
+    "qrBindingSucceededAt": "2026-12-21T15:05:36.506+08:00",
+    "configuredWeChatAccounts": 1,
+    "officialWeChatPollerRunning": true,
+    "bridgeScopeUpdateAt": "2026-12-21T15:07:16.164+08:00",
+    "signedStateReadStatus": 200,
+    "dualBridgeStartedAt": "2026-12-21T15:09:50.832+08:00",
+    "weComState": "enabled",
+    "weComObservedAt": "2026-12-21T15:11:10.204+08:00",
+    "wechatCursorUpdatedAt": "2026-12-21T15:12:32.184+08:00",
+    "peerProofCheckedAt": "2026-12-21T15:12:40.898+08:00",
+    "peerProofPresent": false
+  },
+  "isolatedTests": {
+    "standard": {
+      "command": "npm test",
+      "passed": 146,
+      "failed": 0,
+      "skipped": 3,
+      "skippedRequireIsolatedChrome": true
+    },
+    "headlessChromeSelected": {
+      "files": [
+        "test/bridge.test.mjs",
+        "test/conversation-queries.test.mjs",
+        "test/messages.test.mjs"
+      ],
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    "wechatBusinessFixture": {
+      "setup": "Temporary SQLite and signed Fastify injection",
+      "signedIntakesStored": 2,
+      "explicitAppointment": "Original recovered and manually reviewed into the WeChat schedule list",
+      "undeterminedAppointment": "Extraction fixture supplied AMBIGUOUS_TIME, stayed review_required and created no item",
+      "sameConversationQuery": "Returned the reviewed appointment, with one synthetic accepted receipt",
+      "unregisteredConversation": { "status": 422, "code": "SOURCE_UNVERIFIED" },
+      "otherWorkspaceAppointmentVisible": false
+    }
+  },
+  "pendingLiveChecks": [
+    "holder's verification message in the new WeChat direct conversation, followed by poller handoff and enablement",
+    "intake with recovery of the exact original text, manual review and calendar for the explicit appointment",
+    "a time-undetermined appointment remains in review",
+    "upcoming schedule query and confirmed mobile receipt in the source direct conversation",
+    "isolation control for the live WeChat connection"
+  ]
+}
