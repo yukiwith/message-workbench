@@ -1,0 +1,208 @@
+.backup-settings-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.backup-study .backup-entry {
+  min-height: var(--study-target-size);
+  flex: none;
+  text-decoration: none;
+}
+
+.backup-scope,
+.backup-library-description,
+.backup-empty {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.backup-library-description,
+.backup-empty {
+  margin-block-start: 14px;
+}
+
+.backup-feedback:not(:empty) {
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.backup-feedback[data-tone="success"] { color: var(--green); background: var(--green-soft); }
+
+.backup-study :is(#system-settings, .backup-dialog) .banner { border-inline-start-width: 1px; }
+
+.backup-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backup-snapshot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, auto) minmax(104px, auto);
+  align-items: center;
+  gap: 8px 16px;
+  padding-block: 13px;
+  border-block-end: 1px solid var(--line);
+}
+
+.backup-snapshot-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.backup-snapshot-info time {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.backup-snapshot-info > span,
+.backup-snapshot-status {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.backup-snapshot-status[data-tone="success"] { color: var(--green); }
+.backup-snapshot-status[data-tone="warning"] { color: var(--amber); }
+.backup-snapshot-status[data-tone="danger"] { color: var(--red); }
+
+.backup-snapshot-action {
+  justify-self: end;
+}
+
+.backup-snapshot-action .button,
+.backup-dialog .button,
+.backup-dialog .field .input,
+#backup-simulation-control .input {
+  min-height: 44px;
+}
+
+.backup-dialog .dialog-body {
+  overscroll-behavior: contain;
+}
+
+.backup-dialog code,
+.backup-feedback code {
+  overflow-wrap: anywhere;
+}
+
+.backup-dialog details summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--blue-deep);
+  cursor: pointer;
+}
+
+.backup-dialog .input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.backup-field-error {
+  color: var(--red);
+  font-size: 13px;
+}
+
+.backup-dialog :is(.backup-field-error, .backup-dialog-feedback):empty { display: none; }
+
+.backup-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 8px;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+
+.backup-counts > div {
+  display: grid;
+  gap: 3px;
+}
+
+.backup-counts dt,
+.backup-manifest-values dt,
+.backup-path-summary > span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.backup-counts dd {
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.backup-manifest-values {
+  display: grid;
+  gap: 8px;
+  padding-block-end: 8px;
+  font-size: 13px;
+}
+
+.backup-manifest-values > div {
+  display: grid;
+  grid-template-columns: minmax(88px, .35fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.backup-manifest-values dd {
+  overflow-wrap: anywhere;
+}
+
+.backup-path-summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--soft);
+}
+
+.backup-dialog .backup-path-summary code { color: var(--ink); }
+
+.backup-isolation-effects {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 1.25em;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 620px) {
+  .backup-settings-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .backup-snapshot {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+
+  .backup-snapshot-status {
+    grid-row: 2;
+  }
+
+  .backup-snapshot-action {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (max-width: 360px) {
+  .backup-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

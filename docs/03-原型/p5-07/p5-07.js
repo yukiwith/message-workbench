@@ -1,6 +1,9 @@
-const demoPassword = 'p507-demo'
+const integratedRoot = document.querySelector('[data-integrated-workspace-settings]')
+const integratedMode = Boolean(integratedRoot)
+if (integratedRoot) integratedRoot.hidden = true
+const demoPassword = integratedMode ? 'p508-demo' : 'p507-demo'
 const retentionPolicy = Object.freeze({ warningDays: 14 })
-const isVisualStudy = document.body.dataset.settingsDesign === 'visual-study'
+const isVisualStudy = document.body.dataset.settingsDesign === 'visual-study' || integratedMode
 const demoPermissions = Object.freeze({
   林宁: ['data:manage', 'items:disclose'],
   周岚: [],
@@ -104,38 +107,43 @@ const state = {
   toastTimer: 0,
 }
 
+function findElement(selector) {
+  return (integratedRoot ?? document).querySelector(selector)
+}
+
 const elements = {
-  workspacePicker: document.querySelector('#workspace-picker'),
-  workspaceDataName: document.querySelector('#workspace-data-name'),
-  currentIdentityName: document.querySelector('#current-identity-name'),
-  currentIdentityRole: document.querySelector('#current-identity-role'),
-  currentIdentityAvatar: document.querySelector('#current-identity-avatar'),
-  upcomingDisclosure: document.querySelector('#upcoming-disclosure'),
-  upcomingSummary: document.querySelector('#upcoming-summary'),
-  upcomingCaption: document.querySelector('#upcoming-caption'),
-  upcomingItems: document.querySelector('#upcoming-items'),
-  managementAccess: document.querySelector('#management-access'),
-  exportActions: document.querySelector('#export-actions'),
-  exportStatus: document.querySelector('#export-status'),
-  purgeActions: document.querySelector('#purge-actions'),
-  purgeStatus: document.querySelector('#purge-status'),
-  dangerSection: document.querySelector('#danger-section'),
-  roleOptions: document.querySelector('#role-options'),
-  timezoneForm: document.querySelector('#timezone-form'),
-  timezoneSelect: document.querySelector('#timezone-select'),
-  timezonePreview: document.querySelector('#timezone-preview'),
-  timezonePreviewRow: document.querySelector('#timezone-preview-row'),
-  timezoneEditActions: document.querySelector('#timezone-edit-actions'),
-  timezoneCancel: document.querySelector('#timezone-cancel'),
-  timezoneStatus: document.querySelector('#timezone-status'),
-  timezoneSave: document.querySelector('#timezone-save'),
-  simulateZoneError: document.querySelector('#simulate-zone-error'),
-  dialog: document.querySelector('#dialog'),
-  toast: document.querySelector('#toast'),
-  toastMessage: document.querySelector('#toast-message'),
-  sidebar: document.querySelector('#sidebar'),
-  menuToggle: document.querySelector('#menu-toggle'),
-  scrim: document.querySelector('#mobile-scrim'),
+  workspacePicker: findElement(integratedMode ? '#draft-settings-workspace-picker' : '#workspace-picker'),
+  workspaceDataName: findElement('#workspace-data-name'),
+  currentIdentityName: findElement('#current-identity-name'),
+  currentIdentityRole: findElement('#current-identity-role'),
+  currentIdentityAvatar: findElement('#current-identity-avatar'),
+  upcomingDisclosure: findElement('#upcoming-disclosure'),
+  upcomingSummary: findElement('#upcoming-summary'),
+  upcomingCaption: findElement('#upcoming-caption'),
+  upcomingItems: findElement('#upcoming-items'),
+  managementAccess: findElement('#management-access'),
+  exportActions: findElement('#export-actions'),
+  exportStatus: findElement('#export-status'),
+  purgeActions: findElement('#purge-actions'),
+  purgeStatus: findElement('#purge-status'),
+  dangerSection: findElement('#danger-section'),
+  roleOptions: findElement('#role-options'),
+  timezoneForm: findElement('#timezone-form'),
+  timezoneSelect: findElement('#timezone-select'),
+  timezonePreview: findElement('#timezone-preview'),
+  timezonePreviewRow: findElement('#timezone-preview-row'),
+  timezoneEditActions: findElement('#timezone-edit-actions'),
+  timezoneCancel: findElement('#timezone-cancel'),
+  timezoneStatus: findElement('#timezone-status'),
+  timezoneSave: findElement('#timezone-save'),
+  simulateZoneError: findElement('#simulate-zone-error'),
+  dialog: findElement(integratedMode ? '#draft-settings-data-dialog' : '#dialog'),
+  toast: findElement(integratedMode ? '#draft-settings-toast' : '#toast'),
+  toastMessage: findElement(integratedMode ? '#draft-settings-toast-message' : '#toast-message'),
+  toastClose: findElement(integratedMode ? '#draft-settings-toast-close' : '#toast-close'),
+  sidebar: findElement('#sidebar'),
+  menuToggle: findElement('#menu-toggle'),
+  scrim: findElement('#mobile-scrim'),
 }
 
 function escapeHtml(value) {
@@ -336,7 +344,7 @@ function renderTimeZone() {
     if (elements.timezoneCancel) elements.timezoneCancel.disabled = busy || !canEdit
     if (elements.simulateZoneError) elements.simulateZoneError.disabled = busy || !canEdit
     elements.timezoneSelect.disabled = busy || !canEdit
-    elements.workspacePicker.disabled = busy
+    if (elements.workspacePicker) elements.workspacePicker.disabled = busy
     elements.roleOptions.querySelectorAll('button').forEach(button => { button.disabled = busy })
     elements.timezoneStatus.textContent = busy
       ? '正在保存时区…'
@@ -371,7 +379,8 @@ function closeDialog() {
 }
 
 function dialogHeader(title, copy) {
-  return `<header class="dialog-head"><div><h2 id="dialog-title">${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></div><button class="button icon-only dialog-close" type="button" data-action="close-dialog" aria-label="关闭"><i class="ico ico-close" aria-hidden="true"></i></button></header>`
+  const titleId = integratedMode ? 'draft-settings-dialog-title' : 'dialog-title'
+  return `<header class="dialog-head"><div><h2 id="${titleId}">${escapeHtml(title)}</h2><p>${escapeHtml(copy)}</p></div><button class="button icon-only dialog-close" type="button" data-action="close-dialog" aria-label="关闭"><i class="ico ico-close" aria-hidden="true"></i></button></header>`
 }
 
 function passwordField() {
@@ -653,6 +662,9 @@ function submitPurge(form) {
     workspace.messages = []
     workspace.drafts = 0
     workspace.stagedExports = 0
+    if (integratedMode) {
+      document.dispatchEvent(new CustomEvent('draft-settings-purge', { detail: { workspaceId: workspace.id } }))
+    }
     if (state.exportJob?.workspaceId === workspace.id) state.exportJob.status = 'permission-changed'
     setDialogBusy(false)
     render()
@@ -668,8 +680,8 @@ function initializeStudyLayout() {
   if (!useRows) return
 
   const upcoming = elements.upcomingDisclosure
-  const retentionDefault = document.querySelector('#retention-default')
-  const fullRetention = document.querySelector('#full-retention')
+  const retentionDefault = findElement('#retention-default')
+  const fullRetention = findElement('#full-retention')
   if (!upcoming?.parentNode || !retentionDefault || !fullRetention) return
   const orderedSettings = document.createDocumentFragment()
   orderedSettings.append(retentionDefault, fullRetention)
@@ -710,11 +722,119 @@ function saveStudyTimeZone() {
     } else {
       elements.timezoneSelect.focus({ preventScroll: true })
       showToast('工作区时区已保存。', 'success')
+      if (integratedMode) {
+        document.dispatchEvent(new CustomEvent('draft-settings-timezone', {
+          detail: { workspaceId, timeZone: draft },
+        }))
+      }
     }
   }, 650)
 }
 
+function validTimeZone(value) {
+  if (typeof value !== 'string' || !value) return false
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function ensureTimeZoneOption(timeZone) {
+  if (!elements.timezoneSelect || !validTimeZone(timeZone)) return
+  const existing = Array.from(elements.timezoneSelect.options).find(option => option.value === timeZone)
+  if (existing) return
+
+  const labels = {
+    UTC: '协调世界时',
+    'Asia/Shanghai': '北京时间',
+    'Asia/Tokyo': '东京',
+    'America/Los_Angeles': '洛杉矶',
+  }
+  const option = document.createElement('option')
+  option.value = timeZone
+  option.textContent = `${labels[timeZone] ?? timeZone} · ${timeZone}`
+  elements.timezoneSelect.append(option)
+}
+
+function syncIntegratedWorkspace({ workspace, actorId } = {}) {
+  if (!integratedRoot) return
+  const requestedUser = actorId ?? state.userName
+  const nextUser = requestedUser === '林宁' ? '林宁' : '周岚'
+  if (!workspace || typeof workspace.id !== 'string' || !workspace.id.trim()) {
+    state.userName = nextUser
+    if (state.exportJob?.status === 'ready') state.exportJob.status = 'permission-changed'
+    renderRoleOptions()
+    return
+  }
+
+  const workspaceId = workspace.id.trim()
+  let fixture = workspaces.find(item => item.id === workspaceId)
+  if (!fixture) {
+    fixture = {
+      id: workspaceId,
+      name: workspaceId,
+      members: [],
+      connections: [],
+      backupReviewRequired: false,
+      messages: [],
+      drafts: 0,
+      stagedExports: 0,
+    }
+    workspaces.push(fixture)
+  }
+
+  fixture.name = typeof workspace.name === 'string' && workspace.name.trim()
+    ? workspace.name.trim()
+    : workspaceId
+  if (Array.isArray(workspace.members)) {
+    fixture.members = workspace.members.filter(member => typeof member === 'string')
+  }
+  if (Array.isArray(workspace.connections)) {
+    fixture.connections = workspace.connections
+      .map(connection => typeof connection === 'string' ? connection : connection?.name)
+      .filter(name => typeof name === 'string')
+  }
+
+  const priorTimeZone = state.timeZones[workspaceId]
+  const fallbackTimeZone = validTimeZone(priorTimeZone) ? priorTimeZone : 'Asia/Shanghai'
+  const nextTimeZone = validTimeZone(workspace.timeZone) ? workspace.timeZone : fallbackTimeZone
+  if (priorTimeZone !== nextTimeZone) {
+    state.zoneDrafts[workspaceId] = nextTimeZone
+    state.zoneSaveErrors[workspaceId] = false
+  } else {
+    state.zoneDrafts[workspaceId] ??= nextTimeZone
+  }
+  state.timeZones[workspaceId] = nextTimeZone
+  ensureTimeZoneOption(nextTimeZone)
+
+  if (state.exportJob?.status === 'ready'
+      && (state.exportJob.workspaceId !== workspaceId || state.exportJob.userName !== nextUser)) {
+    state.exportJob.status = 'permission-changed'
+  }
+
+  state.workspaceId = workspaceId
+  state.userName = nextUser
+  state.timeZone = nextTimeZone
+  state.zoneDraft = state.zoneDrafts[workspaceId]
+
+  if (elements.workspacePicker) {
+    let option = Array.from(elements.workspacePicker.options).find(item => item.value === workspaceId)
+    if (!option) {
+      option = document.createElement('option')
+      option.value = workspaceId
+      elements.workspacePicker.append(option)
+    }
+    option.textContent = fixture.name
+    elements.workspacePicker.value = workspaceId
+  }
+
+  render()
+}
+
 function setNavigationOpen(open) {
+  if (!elements.sidebar || !elements.menuToggle || !elements.scrim) return
   elements.sidebar.classList.toggle('is-open', open)
   elements.menuToggle.setAttribute('aria-expanded', String(open))
   elements.menuToggle.setAttribute('aria-label', open ? '关闭导航' : '打开导航')
@@ -722,6 +842,7 @@ function setNavigationOpen(open) {
 }
 
 document.addEventListener('click', event => {
+  if (integratedRoot && !integratedRoot.contains(event.target)) return
   const control = event.target.closest('[data-action]')
   const action = control?.dataset.action
   if (!action) return
@@ -732,7 +853,9 @@ document.addEventListener('click', event => {
       state.exportJob.status = 'permission-changed'
     }
     state.userName = nextUser
-    render()
+    if (integratedMode) {
+      document.dispatchEvent(new CustomEvent('draft-settings-role', { detail: { actorId: nextUser } }))
+    } else render()
     if (isVisualStudy) {
       elements.roleOptions.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true })
     }
@@ -769,7 +892,7 @@ elements.dialog.addEventListener('close', () => {
   restoreDialogFocus()
 })
 
-elements.workspacePicker.addEventListener('change', event => {
+elements.workspacePicker?.addEventListener('change', event => {
   if (state.zoneSaveBusy) return
   state.workspaceId = event.target.value
   state.timeZone = state.timeZones[state.workspaceId]
@@ -814,12 +937,15 @@ elements.timezoneCancel?.addEventListener('click', () => {
   elements.timezoneSelect.focus({ preventScroll: true })
 })
 
-elements.menuToggle.addEventListener('click', () => setNavigationOpen(!elements.sidebar.classList.contains('is-open')))
-elements.scrim.addEventListener('click', () => setNavigationOpen(false))
-elements.sidebar.addEventListener('click', event => {
+elements.menuToggle?.addEventListener('click', () => setNavigationOpen(!elements.sidebar?.classList.contains('is-open')))
+elements.scrim?.addEventListener('click', () => setNavigationOpen(false))
+elements.sidebar?.addEventListener('click', event => {
   if (event.target.closest('a')) setNavigationOpen(false)
 })
-document.querySelector('#toast-close').addEventListener('click', () => { elements.toast.hidden = true })
+elements.toastClose?.addEventListener('click', () => { elements.toast.hidden = true })
 
+if (integratedRoot) {
+  window.P3IntegratedWorkspaceSettings = Object.freeze({ sync: syncIntegratedWorkspace })
+}
 initializeStudyLayout()
 render()

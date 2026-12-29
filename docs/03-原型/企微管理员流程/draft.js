@@ -3,14 +3,15 @@
 
   const baseModel = window.P3Model;
   const baseChannels = window.P3Channels;
+  const integrated = document.body.dataset.navigationDraft === 'integrated';
   const reconnectFlow = new URLSearchParams(window.location.search).get('flow') === 'wecom-reconnect';
-  const storageKey = reconnectFlow
+  const storageKey = integrated ? 'message-workbench.navigation-draft.v1' : reconnectFlow
     ? 'message-workbench.p3.wecom-reconnect-draft.v2'
     : 'message-workbench.p3.wecom-admin-draft.v1';
   const groupRoute = 'registered-groups';
   const permissionFormId = 'draft-group-permissions';
   const loginTitle = reconnectFlow ? '管理员登录 · 企微连接恢复原型草案' : '管理员登录 · 消息工作台原型';
-  const account = { username: 'demo-admin', password: 'workbench-demo' };
+  const account = { username: 'demo-admin', password: integrated ? 'p508-demo' : 'workbench-demo' };
   const permissions = [
     { key: 'allowIntake', column: '收件', label: '允许收件', help: '接收群成员主动 @ 机器人提交的消息。' },
     { key: 'allowQuery', column: '查询', label: '允许查询', help: '允许群成员主动 @ 机器人查询待办或日程。' },
@@ -62,6 +63,7 @@
   function loadDraft() {
     try {
       const saved = JSON.parse(window.localStorage.getItem(storageKey));
+      if (integrated && Array.isArray(saved?.workspaces)) return saved;
       const hasReleaseWorkspace = Array.isArray(saved?.workspaces)
         && saved.workspaces.some((space) => space.id === 'release');
       const hasReconnectState = !reconnectFlow || Boolean(saved?.wecomReconnectDemo);
@@ -84,6 +86,11 @@
   }
 
   const state = loadDraft();
+  if (integrated) {
+    document.body.dataset.localMaintenance = state.actorId === '林宁' ? 'granted' : 'denied';
+    login.hidden = true;
+    workbench.hidden = false;
+  }
   window.P3Model = { ...baseModel, load: () => state, persist: persistDraft };
 
   function loginFeedback(message, tone) {
