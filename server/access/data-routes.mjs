@@ -1,9 +1,14 @@
-import { workspace, choice, object, params, text } from './route-schemas.mjs'
+import { workspace, choice, object, params, positiveVersion, text } from './route-schemas.mjs'
 
 const prefix = '/api/v1'
 const workspaceParams = params('workspaceId')
 const operationParams = params('workspaceId', 'operationId')
 const confirmationPurpose = choice('data_export', 'data_purge')
+const messageParams = params('workspaceId', 'messageId')
+const deleteMessageBody = object({
+  expectedVersion: positiveVersion,
+  expectedItemVersion: { anyOf: [positiveVersion, { type: 'null' }] },
+}, ['expectedVersion', 'expectedItemVersion'])
 
 function operationHeaders(reply, workspaceId, view) {
   reply.header('Location', `${prefix}/workspaces/${workspaceId}/operations/${view.id}`)
@@ -11,6 +16,15 @@ function operationHeaders(reply, workspaceId, view) {
 }
 
 export function registerDataRoutes(route) {
+  route('DELETE', `${workspace}/messages/:messageId`, {
+    params: messageParams,
+    body: deleteMessageBody,
+  }, ({ data }, { user }, request, reply) => {
+    const { workspaceId, messageId } = request.params
+    data.deleteMessage(user.id, workspaceId, messageId, request.body)
+    return reply.code(204).send()
+  })
+
   route('POST', '/session/reauth', {
     body: object({
       workspaceId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },

@@ -4,6 +4,7 @@ import { ConnectionOverview } from './connections.jsx'
 import { Icon } from './workbench.jsx'
 import { hasPendingDataOperation, useWorkspaceData } from './workspace-data.js'
 import { WorkspaceDataDialog } from './workspace-data-dialog.jsx'
+import { WorkbenchSelect } from './workbench-select.jsx'
 
 const timeZoneLabels = new Map(timeZones)
 
@@ -182,11 +183,11 @@ export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSecti
               </label>
               <label className="field" htmlFor="live-setup-time-zone">
                 工作区时区
-                <select className="input" id="live-setup-time-zone" name="timeZone" value={draft.timeZone}
+                <WorkbenchSelect className="input" id="live-setup-time-zone" name="timeZone" value={draft.timeZone}
                   disabled={!canManage || saving} aria-describedby="live-setup-zone-help"
                   onChange={event => { setFeedback(null); setDraft(current => ({ ...current, timeZone: event.target.value })) }}>
                   {activeTimeZones.map(([zone, label]) => <option key={zone} value={zone}>{label} · {zone}</option>)}
-                </select>
+                </WorkbenchSelect>
                 <small id="live-setup-zone-help">时区用于工作区事项、原文时间和日历显示。</small>
               </label>
             </div>
@@ -338,7 +339,7 @@ function WorkspaceTimeZone({ workspace, onSaveWorkspace, describeError }) {
           <h3><label htmlFor="live-workspace-time-zone">工作区时区</label></h3>
           <p id="timezone-description">影响原文时间、事项日期和日历显示。</p>
         </div>
-        <select className="input" id="live-workspace-time-zone" name="timeZone" ref={zoneSelectRef}
+        <WorkbenchSelect className="input" id="live-workspace-time-zone" name="timeZone" ref={zoneSelectRef}
           value={draft.timeZone} disabled={!canManage || saving} aria-describedby="timezone-description"
           onChange={event => {
             previewInstant.current = new Date().toISOString()
@@ -346,7 +347,7 @@ function WorkspaceTimeZone({ workspace, onSaveWorkspace, describeError }) {
             setDraft({ timeZone: event.target.value })
           }}>
           {choices.map(([zone, label]) => <option key={zone} value={zone}>{label === zone ? zone : `${label} · ${zone}`}</option>)}
-        </select>
+        </WorkbenchSelect>
         {canManage && dirty && <div className="study-timezone-edit" id="timezone-edit-actions">
           {previewInstant.current && <p>时间预览 <time className="numbers" dateTime={previewInstant.current}>
             {formatDateTime(previewInstant.current, draft.timeZone, { dateStyle: 'short', timeStyle: 'short' })}

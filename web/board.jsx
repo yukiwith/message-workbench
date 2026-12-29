@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { listAll, workspacePath } from './api.js'
 import { Icon, QueueEmpty } from './workbench.jsx'
+import { BoardClock } from './board-clock.jsx'
+import { BoardDragContext, BoardDraggableCard, BoardDropLane, BoardLaneSwitch } from './board-drag.jsx'
+import { WorkbenchSelect } from './workbench-select.jsx'
 
 const stages = [
   { id: 'review', label: '待复核', icon: 'review', empty: '暂无待复核消息' },
@@ -150,10 +153,9 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
   const [source, setSource] = useState('all')
   const [todayOnly, setTodayOnly] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
-  const [dragged, setDragged] = useState(null)
-  const [dropLane, setDropLane] = useState('')
   const [movingItemId, setMovingItemId] = useState('')
   const [actionError, setActionError] = useState('')
+  const listScope = useRef('')
   const cardRefs = useRef(new Map())
   const previousSelectedMessageId = useRef('')
   const previousFilterResultKey = useRef(null)
@@ -168,6 +170,7 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
 
   useEffect(() => {
     if (!workspace?.id) {
+      listScope.current = ''
       setReviewMessages([])
       setTodoItems([])
       setLoadErrors([])
@@ -176,8 +179,12 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
     }
 
     const controller = new AbortController()
-    setReviewMessages([])
-    setTodoItems([])
+    const scope = JSON.stringify([workspace.id, user?.id, searchQuery, source])
+    if (listScope.current !== scope) {
+      listScope.current = scope
+      setReviewMessages([])
+      setTodoItems([])
+    }
     setLoadErrors([])
     setLoading(true)
     setActionError('')
@@ -284,46 +291,20 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
     setActionError('')
     setMovingItemId(item.id)
     try {
-      await onSetCompletion(item, targetState)
+      const updated = await onSetCompletion(item, targetState)
+      if (updated?.id) {
+        setTodoItems(previous => previous.map(entry => entry.id === updated.id ? updated : entry))
+        setLane(targetState)
+      }
+      return Boolean(updated?.id)
     } catch (error) {
       setActionError(describe(error))
+      return false
     } finally {
       setMovingItemId('')
-      setDragged(null)
-      setDropLane('')
     }
   }
 
-  const startDrag = (event, entry) => {
-    if (entryKind(entry) !== 'todo' || !canMoveTodo(entry, user, workspace) || movingItemId) {
-      event.preventDefault()
-      return
-    }
-    const draggedEntry = { id: entry.id, stage: entryStage(entry) }
-    setDragged(draggedEntry)
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move'
-      event.dataTransfer.setData('text/plain', entry.id)
-    }
-  }
-
-  const dragOverLane = (event, stageId) => {
-    if (!dragged || stageId === 'review' || stageId === dragged.stage || movingItemId) return
-    event.preventDefault()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-    setDropLane(stageId)
-  }
-
-  const dropOnLane = (event, stageId) => {
-    event.preventDefault()
-    if (!dragged || stageId === 'review' || stageId === dragged.stage) return
-    const item = todoItems.find(candidate => candidate.id === dragged.id)
-    void handleCompletion(item, stageId === 'done' ? 'done' : 'open')
-  }
-
-  const todayLabel = new Intl.DateTimeFormat('zh-CN', {
-    timeZone, month: 'long', day: 'numeric', weekday: 'long',
-  }).format(new Date())
   const hasFilters = Boolean(search.trim()) || Boolean(searchQuery) || todayOnly || source !== 'all'
   const searchPending = search.trim() !== searchQuery
   const nothingAvailableAfterError = !loading && loadErrors.length === 2 && allEntries.length === 0
@@ -386,28 +367,21 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
     )
   } else {
     collection = (
-      <>
+      <BoardDragContext onMove={handleCompletion} disabled={Boolean(movingItemId)}>
+        {({ dragged }) => <>
         <div className="lane-switch" role="group" aria-label="选择看板列">
           {groups.map(({ id, label, entries }) => (
-            <button key={id} type="button" className="button lane-button" data-action="board-lane" data-value={id}
-              aria-pressed={lane === id} onClick={() => setLane(id)}>
+            <BoardLaneSwitch key={id} type="button" className="button lane-button" data-action="board-lane" data-value={id}
+              stage={id} disabled={Boolean(movingItemId)} aria-pressed={lane === id} onClick={() => setLane(id)}>
               {label}<span className="numbers">{entries.length}</span>
-            </button>
+            </BoardLaneSwitch>
           ))}
         </div>
-        <div className="board-columns" data-lane={lane} data-drag-stage={dragged?.stage}
-          onDragEnd={() => { setDragged(null); setDropLane('') }}>
+        <div className="board-columns" data-lane={lane} data-drag-stage={dragged?.stage}>
           {groups.map(({ id, label, icon, empty, entries }) => (
-            <section key={id} className="board-lane" data-stage={id}
+            <BoardDropLane key={id} className="board-lane" data-stage={id} stage={id} disabled={Boolean(movingItemId)}
               data-drop-stage={id === 'review' ? undefined : id}
-              data-drop-active={dropLane === id ? '' : undefined}
-              aria-labelledby={`lane-${id}`}
-              onDragOver={event => dragOverLane(event, id)}
-              onDragEnter={event => dragOverLane(event, id)}
-              onDragLeave={event => {
-                if (!event.currentTarget.contains(event.relatedTarget)) setDropLane('')
-              }}
-              onDrop={event => dropOnLane(event, id)}>
+              aria-labelledby={`lane-${id}`}>
               <header className="lane-heading">
                 <span className="lane-status"><Icon name={icon} /></span>
                 <h2 id={`lane-${id}`}>{label}</h2>
@@ -420,15 +394,14 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
                   const dueToday = entryKind(entry) === 'todo' && isDueToday(entry, today, timeZone)
                   const dueAt = entryKind(entry) === 'review' ? entryTime(entry) : entry.dueAt
                   const owner = entryKind(entry) === 'todo' ? ownerOf(entry) : ''
-                  const draggable = entryKind(entry) === 'todo' && canMoveTodo(entry, user, workspace) && movingItemId !== entry.id
+                  const movable = entryKind(entry) === 'todo' && canMoveTodo(entry, user, workspace)
                   return (
                     <li key={`${entryKind(entry)}:${entry.id}`}>
-                      <button ref={focusRef(messageId)} type="button" className="board-card"
+                      <BoardDraggableCard cardRef={focusRef(messageId)} type="button" className="board-card"
                         data-testid="board-card" data-action="inspect" data-id={messageId} aria-pressed={selected}
-                        draggable={draggable} onDragStart={event => startDrag(event, entry)}
+                        entry={entry} stage={id} movable={movable} moveBusy={Boolean(movingItemId)} cardTitle={titleOf(entry)}
                         onClick={() => selectEntry(entry)}>
-                        <span className="board-card-meta"><BoardSource entry={entry} />
-                          {draggable && <Icon name="grip" />}</span>
+                        <span className="board-card-meta"><BoardSource entry={entry} /></span>
                         <span className="board-card-copy"><strong>{titleOf(entry)}</strong><span>{snippetOf(entry)}</span></span>
                         <span className="board-card-foot">
                           <span className="board-date numbers" data-today={dueToday ? '' : undefined}>
@@ -440,7 +413,7 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
                             <span className="board-owner-mark" aria-hidden="true">{[...owner][0]}</span><span>{owner}</span>
                           </span>}
                         </span>
-                      </button>
+                      </BoardDraggableCard>
                     </li>
                   )
                 })}</ul>
@@ -448,10 +421,11 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
               {id === 'review' && !todayOnly && <button type="button" className="button lane-add" data-action="paste" onClick={onCompose}>
                 <Icon name="plus" />粘贴消息
               </button>}
-            </section>
+            </BoardDropLane>
           ))}
         </div>
-      </>
+      </>}
+      </BoardDragContext>
     )
   }
 
@@ -460,7 +434,7 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
       <div className="board-content">
         <header className="page-heading">
           <div><h1>事项看板</h1><p>复核收到的消息，跟进待办进度。</p></div>
-          <time className="board-day numbers" dateTime={today}><Icon name="calendar" />{todayLabel}</time>
+          <BoardClock timeZone={timeZone}><Icon name="clock" /></BoardClock>
         </header>
         <div className="board-toolbar">
           <div className="board-view-controls">
@@ -484,10 +458,10 @@ export function WorkbenchBoard({ workspace, user, reloadKey, selectedMessageId, 
             </label>
             <label className="source-filter" htmlFor="source-filter">
               <span className="sr-only">按来源筛选</span>
-              <select className="input" id="source-filter" value={source} onChange={event => setSource(event.target.value)}>
+              <WorkbenchSelect id="source-filter" value={source} onChange={event => setSource(event.target.value)}>
                 <option value="all">全部来源</option>
                 {Object.entries(sourceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              </WorkbenchSelect>
             </label>
           </form>
         </div>

@@ -4374,3 +4374,223 @@ body.workbench-theme {
 @media (prefers-reduced-motion: reduce) {
   .settings-study :is(.study-upcoming, .study-actions .button, .p507-dialog, .toast) { animation: none; transition: none; }
 }
+
+/* 全页面悬浮面板与动效确认版 */
+:root {
+  --workbench-top-offset: 0px;
+  --workbench-panel-radius: 18px;
+  --workbench-panel-shadow: 0 0 0 1px rgb(25 43 71 / 10%), 0 9px 24px -9px rgb(25 43 71 / 24%);
+  --motion-line: #546bd7;
+  --motion-surface-shadow: 0 6px 14px -9px #263e7b52;
+  --workbench-popover-shadow: 0 12px 30px -12px #263c6780, 0 2px 5px #20325218;
+  --motion-ease: cubic-bezier(0.18, 0.86, 0.26, 1);
+  scroll-padding-top: calc(var(--workbench-top-offset) + var(--bar-height) + 8px);
+}
+
+#root .login {
+  min-height: calc(100svh - var(--workbench-top-offset));
+  background: radial-gradient(ellipse 72% 62% at 36% 25%, #e9effc, transparent 78%), var(--canvas);
+}
+#root .login-card { border-radius: var(--workbench-panel-radius); box-shadow: var(--workbench-panel-shadow); }
+
+#root .topbar { top: var(--workbench-top-offset); }
+#root .app-shell { min-height: calc(100dvh - var(--workbench-top-offset) - var(--bar-height)); }
+#root .sidebar {
+  top: calc(var(--workbench-top-offset) + var(--bar-height));
+  height: calc(100dvh - var(--workbench-top-offset) - var(--bar-height));
+}
+#root .mobile-scrim { top: calc(var(--workbench-top-offset) + var(--bar-height)); }
+#root .workspace-options { box-shadow: var(--workbench-popover-shadow); }
+#root .recovery-context { top: calc(var(--workbench-top-offset) + var(--bar-height)); }
+#root .recovery-shell {
+  min-height: calc(100dvh - var(--workbench-top-offset) - var(--bar-height) - var(--recovery-context-height));
+}
+#root .recovery-shell :is(.sidebar, .mobile-scrim) {
+  top: calc(var(--workbench-top-offset) + var(--bar-height) + var(--recovery-context-height));
+}
+#root .recovery-shell .sidebar {
+  height: calc(100dvh - var(--workbench-top-offset) - var(--bar-height) - var(--recovery-context-height));
+}
+
+.app-shell.workbench-floating-shell {
+  --workbench-panel-gutter: clamp(18px, 2.5vw, 40px);
+}
+
+.workbench-floating-shell > .sidebar { z-index: 2; }
+.workbench-floating-shell > .sidebar.is-open { z-index: 5; }
+
+.app-shell.workbench-floating-shell > .main-shell {
+  --workbench-panel-width: 1500px;
+  position: relative;
+  z-index: 1;
+  align-self: start;
+  width: min(calc(100% - 2 * var(--workbench-panel-gutter)), var(--workbench-panel-width));
+  min-width: 0;
+  margin-block: 16px clamp(24px, 3vw, 40px);
+  padding-block-start: clamp(20px, 2vw, 28px);
+  border-radius: var(--workbench-panel-radius);
+  background: var(--paper);
+  box-shadow: var(--workbench-panel-shadow);
+}
+
+.app-shell.workbench-floating-shell > .study-main { --workbench-panel-width: var(--study-max-width); }
+.app-shell.workbench-floating-shell > .study-main:has(> .appearance-settings) { --study-max-width: 1160px; }
+
+@media (max-width: 860px) {
+  .app-shell.workbench-floating-shell { --workbench-panel-gutter: clamp(7px, 2.2vw, 16px); }
+  .app-shell.workbench-floating-shell > .main-shell {
+    margin-block: 10px 24px;
+    border-radius: 13px;
+  }
+}
+
+@media (max-width: 540px) {
+  .app-shell.workbench-floating-shell > .main-shell { padding-inline: 12px; }
+}
+
+@media (min-width: 681px) {
+  #root .board-drawer { top: calc(var(--workbench-top-offset) + var(--bar-height)); }
+  :root:not([data-workbench-motion="off"]) #root .board-drawer { box-shadow: -15px 4px 32px -15px #243c7566; }
+}
+
+@media (max-width: 680px) {
+  #root .workspace-options { top: calc(var(--workbench-top-offset) + var(--bar-height) + 8px); }
+  #root .board-drawer mark { scroll-margin-top: 75px; }
+}
+
+:root:not([data-workbench-motion="off"]) #root .topbar {
+  background: linear-gradient(107deg, #172744, #233862 71%, #263b6b);
+  box-shadow: 0 3px 12px #182f5c2b;
+}
+:root:not([data-workbench-motion="off"]) #root .login-story { background-color: #1c3156; }
+:root:not([data-workbench-motion="off"]) #root :is(.board-card, .stat-card, .calendar-panel, .channel-card, .inspector) {
+  box-shadow: var(--motion-surface-shadow);
+}
+:root:not([data-workbench-motion="off"]) #root .board-drawer .inspector { box-shadow: none; }
+:root:not([data-workbench-motion="off"]) #root .board-card[aria-pressed="true"] {
+  border-color: #778ae1;
+  box-shadow: 0 0 0 1px #8697e5, var(--motion-surface-shadow);
+}
+:root:not([data-workbench-motion="off"]) #root .message-row[aria-pressed="true"] {
+  background: #edf1ff;
+  border-color: #c7d2f7;
+  box-shadow: none;
+}
+:root:not([data-workbench-motion="off"]) #root .day[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #788ce1; }
+:root:not([data-workbench-motion="off"]) #root .study-upcoming[data-attention="active"] { box-shadow: inset 0 0 0 1px #c6d2fc; }
+
+#root [data-motion-track] { position: relative; }
+#root .motion-indicator {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto auto 0;
+  display: none;
+  width: 24px;
+  height: 2px;
+  border-radius: 4px;
+  background: var(--motion-line);
+  transform: translate(var(--track-x, 0px), var(--track-y, 0px));
+  pointer-events: none;
+}
+#root [data-motion-track] > .motion-indicator { display: block; }
+#root [data-motion-track="vertical"] > .motion-indicator { width: 3px; height: 18px; }
+#root [data-motion-track] .nav-item[aria-current="page"]::before { content: none; }
+#root .interface-tabs[data-motion-track] button[aria-current="page"] { border-block-end-color: transparent; }
+
+#root [data-motion-spotlight] {
+  background-image: radial-gradient(circle var(--spotlight-size, 156px) at var(--spotlight-x) var(--spotlight-y),
+    var(--spotlight-fill, #6685ef31), var(--spotlight-falloff, #8ba4ff13) 48%, transparent 100%);
+}
+#root .login-story {
+  --spotlight-size: 240px;
+  --spotlight-fill: #627de85c;
+  --spotlight-falloff: #627de829;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-workbench-motion="off"]) #root :is(button.stat-card, .board-card):hover {
+    border-color: #a8b9f0;
+    box-shadow: 0 8px 18px -9px #385cb969;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #root .motion-indicator { transition: transform 230ms var(--motion-ease); }
+
+  :root:not([data-workbench-motion="off"]) #root :is(.board-card, button.stat-card, .message-row, .day, .nav-item, .channel-enable-check-row) {
+    transition: background-color 145ms, border-color 145ms, box-shadow 165ms, color 145ms;
+  }
+
+  :root:not([data-workbench-motion="off"]) #root :is(.primary, .secondary):not(:disabled):active {
+    box-shadow: inset 0 0 0 2px #6073d04d;
+  }
+
+  :root:not([data-workbench-motion="off"]) #root :is(.workspace-options:not([hidden]), .live-connection-actions[open] > .account-actions,
+    .study-upcoming[open] > .study-upcoming-list, .calendar-layout .event-card, .recovery-location[open] > p,
+    .login-story-copy) {
+    animation: motion-disclose 180ms var(--motion-ease);
+  }
+
+  :root:not([data-workbench-motion="off"]) #root :is(.queue[aria-busy="true"] .queue-toolbar, .channel-grid[aria-busy="true"],
+    .calendar-layout[aria-busy="true"], .board-collection[aria-busy="true"]) {
+    animation: motion-wait 420ms ease-out;
+  }
+
+  :root:not([data-workbench-motion="off"]) #root dialog.dialog {
+    opacity: 0;
+    translate: 0 10px;
+    scale: 0.99;
+    transition: opacity 160ms ease-out, translate 200ms var(--motion-ease), scale 200ms var(--motion-ease),
+      display 200ms allow-discrete, overlay 200ms allow-discrete;
+  }
+  :root:not([data-workbench-motion="off"]) #root dialog.dialog[open] { opacity: 1; translate: none; scale: none; }
+  :root:not([data-workbench-motion="off"]) #root dialog.dialog:not([open]) { pointer-events: none; }
+  :root:not([data-workbench-motion="off"]) #root dialog.dialog::backdrop { animation: motion-scrim 190ms ease-out; }
+
+  @starting-style {
+    :root:not([data-workbench-motion="off"]) #root dialog.dialog[open] { opacity: 0.74; translate: 0 10px; scale: 0.99; }
+  }
+}
+
+@media (max-width: 860px) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-workbench-motion="off"]) #root .sidebar.is-open { animation: motion-menu 240ms var(--motion-ease); }
+  :root:not([data-workbench-motion="off"]) #root .mobile-scrim:not([hidden]) { animation: motion-scrim 180ms ease-out; }
+}
+
+@keyframes motion-disclose {
+  from { opacity: 0.76; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes motion-wait {
+  from { opacity: 0.78; }
+  to { opacity: 1; }
+}
+
+@keyframes motion-menu {
+  from { opacity: 0.8; transform: translateX(-22px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes motion-scrim { from { opacity: 0; } to { opacity: 1; } }
+
+.message-delete-trigger { min-height: 32px; padding: 5px 10px; border-radius: 7px; }
+.message-delete-dialog { width: min(440px, calc(100% - 32px)); }
+.message-delete-dialog .dialog-body { gap: 10px; }
+.message-delete-title {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--soft);
+  font-weight: 660;
+  overflow-wrap: anywhere;
+}
+.message-delete-consequence { color: var(--muted); font-size: 13px; line-height: 1.6; }
+
+@media (max-width: 680px) {
+  .message-delete-trigger { min-height: 40px; }
+}
+@media (pointer: coarse) {
+  .message-delete-trigger { min-height: 44px; }
+}

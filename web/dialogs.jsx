@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { formatDateTime } from './time.js'
+import { WorkbenchSelect } from './workbench-select.jsx'
 
 const kindLabels = {
   todo: '待办',
@@ -380,9 +381,9 @@ export function ReviewDialog({
             </label>
             <label className="field" htmlFor="review-kind">
               事项类别
-              <select className="input" id="review-kind" value={form.kind} onChange={update('kind')} disabled={locked}>
+              <WorkbenchSelect className="input" id="review-kind" value={form.kind} onChange={update('kind')} disabled={locked}>
                 {Object.entries(kindLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-              </select>
+              </WorkbenchSelect>
             </label>
           </div>
 
@@ -439,13 +440,13 @@ export function ReviewDialog({
               </label>
               <label className="field" htmlFor="review-priority">
                 优先级
-                <select className="input" id="review-priority" value={form.priority} onChange={update('priority')} disabled={locked}>
+                <WorkbenchSelect className="input" id="review-priority" value={form.priority} onChange={update('priority')} disabled={locked}>
                   <option value="">未指定</option>
                   <option value="P0">P0</option>
                   <option value="P1">P1</option>
                   <option value="P2">P2</option>
                   <option value="P3">P3</option>
-                </select>
+                </WorkbenchSelect>
               </label>
             </div>
           )}

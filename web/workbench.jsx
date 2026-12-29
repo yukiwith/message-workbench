@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { version } from '../package.json'
 import { WorkspaceMenu } from './workspace-menu.jsx'
+import { WorkbenchBackdrop } from './appearance/BackgroundArt.jsx'
+import { WorkbenchSelect } from './workbench-select.jsx'
 
 const pages = {
   board: { label: '事项看板', icon: 'board', description: '复核收到的消息，跟进待办进度。' },
@@ -20,7 +22,7 @@ const navigation = [
 export const queueSections = new Set(['inbox', 'review', 'todos', 'notices'])
 const recoveryNavigation = [{ label: '副本数据', pages: ['inbox', 'review', 'todos', 'notices', 'calendar'] }]
 const configurationTabs = [['setup', '本地配置'], ['channels', '渠道连接'], ['query', '会话查询']]
-const settingsTabs = [['workspace', '工作区设置'], ['system', '系统设置']]
+const settingsTabs = [['workspace', '工作区设置'], ['appearance', '外观设置'], ['system', '系统设置']]
 const configurationSections = new Set(configurationTabs.map(([section]) => section))
 const instanceSettingsSections = new Set(settingsTabs.map(([section]) => section))
 export const settingsSections = new Set([...configurationSections, ...instanceSettingsSections])
@@ -58,7 +60,8 @@ export function GroupedSettings({ section, onSelectSection, focusHeading, childr
 }
 
 export function WorkbenchFrame({ user, workspace, workspaces, section, overview, onWorkspaceChange,
-  onSelectSection, canCreateWorkspaces, onCreateWorkspace, describeError, onCompose, onLogout, recoveryHeader, children }) {
+  onSelectSection, canCreateWorkspaces, onCreateWorkspace, describeError, onCompose, onLogout,
+  recoveryHeader, appearanceAccountId, children }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuToggleRef = useRef(null)
   const username = user?.displayName || user?.username || ''
@@ -117,7 +120,8 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
         </div>}
       </header>
       {recoveryHeader}
-      <div className={`app-shell${recoveryHeader ? ' recovery-shell' : showingSettings ? ' settings-study' : ''}`}>
+      <div className={`app-shell workbench-floating-shell${recoveryHeader ? ' recovery-shell' : showingSettings ? ' settings-study' : ''}`}>
+        <WorkbenchBackdrop userId={user?.id || appearanceAccountId} section={section} />
         <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
           <nav id="navigation" aria-label="工作台导航">
             {(recoveryHeader ? recoveryNavigation : navigation).map(group => (
@@ -265,10 +269,11 @@ export function MessageQueue({ section, messages, loading, error, selectedMessag
           </label>
           <label className="source-filter" htmlFor="source-filter">
             <span className="sr-only">按来源筛选</span>
-            <select className="input" id="source-filter" value={filters.source} onChange={event => onFilterChange({ source: event.target.value })}>
+            <WorkbenchSelect className="input" id="source-filter" value={filters.source}
+              onChange={event => onFilterChange({ source: event.target.value })}>
               <option value="">全部来源</option>
               {Object.entries(sources).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            </WorkbenchSelect>
           </label>
         </form>
       </div>

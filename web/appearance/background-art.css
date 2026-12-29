@@ -1,0 +1,143 @@
+/* The selected scene fills the scrolling work area while one sticky renderer follows the viewport. */
+.app-shell.workbench-floating-shell {
+  --workbench-content-top: calc(var(--workbench-top-offset, 0px) + var(--bar-height, 0px));
+  position: relative;
+  isolation: isolate;
+}
+
+.app-shell.workbench-floating-shell.recovery-shell {
+  --workbench-content-top: calc(var(--workbench-top-offset, 0px) + var(--bar-height, 0px) + var(--recovery-context-height, 0px));
+}
+
+.app-shell.workbench-floating-shell .workbench-background-canvas {
+  position: absolute;
+  z-index: 0;
+  inset-block: 0;
+  inset-inline: var(--sidebar-width) 0;
+  overflow: clip;
+  pointer-events: none;
+  background: var(--workbench-art-paper, #f5f7fb);
+}
+
+.app-shell.workbench-floating-shell .workbench-background-stage {
+  position: sticky;
+  inset-block-start: var(--workbench-content-top);
+  block-size: max(0px, calc(100dvh - var(--workbench-content-top)));
+}
+
+.appearance-art {
+  --art-paper: #f5f7fb;
+  --art-primary: #5366d7;
+  --art-secondary: #82aaf0;
+  --art-tertiary: #d1dcff;
+  --art-strength: 0.26;
+  --art-scale: 1;
+  --art-density: 1;
+  --art-angle: -17deg;
+  position: absolute;
+  isolation: isolate;
+  inset: 0;
+  overflow: hidden;
+  background: var(--art-paper, var(--canvas, #f5f7fb));
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(#000 62%, #000d 75%, #0004 91%, transparent 100%);
+  mask-image: linear-gradient(#000 62%, #000d 75%, #0004 91%, transparent 100%);
+}
+
+.appearance-art:is([data-preset="plain"], [data-appearance-scene="shell"], [data-appearance-scene="swatch"]) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.appearance-art::before {
+  position: absolute;
+  z-index: 0;
+  inset: -8%;
+  content: "";
+  opacity: var(--art-strength, 0.26);
+  transform: scale(var(--art-scale, 1));
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.appearance-art__effect {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  opacity: var(--art-strength);
+  pointer-events: none;
+}
+
+.appearance-art__effect > :is(
+  .flux-lines-container,
+  .aero-shards,
+  .gradient-waves-container
+) {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.appearance-art[data-preset="plain"]::before { content: none; }
+
+.appearance-art[data-appearance-scene="shell"] .appearance-art__effect {
+  opacity: calc(var(--art-strength) * 0.82);
+}
+
+.appearance-art[data-preset="flux"]::before {
+  background-image:
+    radial-gradient(ellipse 56% 42% at var(--art-origin-x) var(--art-origin-y), color-mix(in srgb, var(--art-secondary) 23%, transparent), transparent 76%),
+    repeating-radial-gradient(ellipse at var(--art-origin-x) var(--art-origin-y), transparent 0 24px,
+      color-mix(in srgb, var(--art-primary) 38%, transparent) 25px calc(25px + var(--art-line-width)), transparent 28px 42px),
+    linear-gradient(var(--art-angle), transparent 30%, color-mix(in srgb, var(--art-tertiary) 28%, transparent) 52%, transparent 70%);
+  background-repeat: no-repeat, repeat, no-repeat;
+  background-size: auto, calc(100% / var(--art-density, 1)) calc(100% / var(--art-density, 1)), auto;
+}
+
+.appearance-art[data-preset="aero"]::before {
+  background-image:
+    radial-gradient(ellipse 64% 46% at var(--art-origin-x) 37%, color-mix(in srgb, var(--art-secondary) 26%, transparent), transparent 78%),
+    repeating-linear-gradient(var(--art-angle, -17deg), transparent 0 82px, color-mix(in srgb, var(--art-primary) 32%, transparent) 83px 86px, color-mix(in srgb, var(--art-tertiary) 42%, transparent) 87px 91px, transparent 92px 156px),
+    linear-gradient(calc(var(--art-angle, -17deg) + 47deg), transparent 20%, color-mix(in srgb, var(--art-tertiary) 34%, transparent) 30%, color-mix(in srgb, var(--art-primary) 17%, transparent) 37%, transparent 49% 64%, color-mix(in srgb, var(--art-secondary) 24%, transparent) 71%, transparent 80%);
+  background-repeat: no-repeat, repeat, no-repeat;
+  background-size: auto, calc(210px / var(--art-density, 1)) 100%, 100% 100%;
+  transform: rotate(var(--art-angle, -17deg)) scale(var(--art-scale, 1.08));
+}
+
+.appearance-art[data-preset="waves"]::before {
+  background-image:
+    radial-gradient(ellipse 72% 48% at 50% 80%, color-mix(in srgb, var(--art-secondary) 32%, transparent), transparent 76%),
+    repeating-radial-gradient(ellipse 120% var(--art-wave-height) at 52% 100%, transparent 0 15px, color-mix(in srgb, var(--art-primary) 28%, transparent) 16px 17px, transparent 18px 34px),
+    linear-gradient(var(--art-angle), color-mix(in srgb, var(--art-tertiary) 18%, transparent), transparent 55%);
+  background-repeat: no-repeat, repeat, no-repeat;
+  background-size: auto, calc(100% / var(--art-density, 1)) calc(100% / var(--art-density, 1)), auto;
+}
+
+.appearance-art[data-render-state="live"]::before {
+  opacity: 0.065;
+}
+
+.appearance-art[data-render-state="fallback"][data-appearance-scene="shell"]::before {
+  opacity: calc(var(--art-strength) * 0.78);
+}
+
+.appearance-art[data-render-state="fallback"][data-appearance-scene="swatch"]::before {
+  opacity: max(var(--art-strength, 0.26), 0.58);
+}
+
+.appearance-art[data-appearance-scene="swatch"]::before {
+  inset: -12%;
+}
+
+@media (max-width: 860px) {
+  .app-shell.workbench-floating-shell .workbench-background-canvas {
+    inset-inline-start: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-workbench-motion="off"]) .appearance-art::before {
+    transition: opacity 180ms ease, transform 240ms ease;
+  }
+}

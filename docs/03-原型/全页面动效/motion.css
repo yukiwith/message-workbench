@@ -1,0 +1,45 @@
+:root:has(#motion-preview) { --workbench-top-offset: 44px; }
+
+#motion-preview { position: sticky; top: 0; z-index: 7; }
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--workbench-top-offset);
+  padding-inline: clamp(12px, 2.5vw, 28px);
+  border-bottom: 1px solid #d9e2f3;
+  color: #263952;
+  background: #f3f6fc;
+  font-size: 12px;
+}
+.preview-name { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.preview-name strong { font-weight: 740; }
+.preview-name span { color: #566782; }
+.preview-modes { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: #e7edf8; }
+.preview-modes button {
+  min-height: 30px;
+  min-width: 50px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 6px;
+  color: #435577;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 660;
+}
+.preview-modes button:hover { color: #243eaa; }
+.preview-modes button[aria-pressed="true"] { color: #fff; background: #354cbb; }
+
+.preview-accounts { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.preview-accounts button {
+  min-height: 28px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 3px;
+  color: #243eaa;
+  background: transparent;
+  font-size: 12px;
+  text-align: start;
+}
+.preview-accounts button:hover { text-decoration: underline; }

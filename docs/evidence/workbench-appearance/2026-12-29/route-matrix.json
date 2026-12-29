@@ -1,0 +1,235 @@
+{
+  "sizes": {
+    "desktop": {
+      "width": 1920,
+      "height": 1080
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844
+    }
+  },
+  "matrix": {
+    "desktop": [
+      {
+        "url": "board",
+        "label": "事项看板",
+        "panelWidth": 1500,
+        "backdropHeight": 1217.53125,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "board.png"
+      },
+      {
+        "url": "inbox",
+        "label": "收件箱",
+        "panelWidth": 1500,
+        "backdropHeight": 1417.78125,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "inbox.png"
+      },
+      {
+        "url": "review",
+        "label": "待复核",
+        "panelWidth": 1500,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "review.png"
+      },
+      {
+        "url": "todos",
+        "label": "待办",
+        "panelWidth": 1500,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "todos.png"
+      },
+      {
+        "url": "notices",
+        "label": "通知",
+        "panelWidth": 1500,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "notices.png"
+      },
+      {
+        "url": "calendar",
+        "label": "日历",
+        "panelWidth": 1500,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "calendar.png"
+      },
+      {
+        "url": "config/local",
+        "label": "本地配置",
+        "panelWidth": 1500,
+        "backdropHeight": 1096.09375,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "config-local.png"
+      },
+      {
+        "url": "config/channels",
+        "label": "渠道连接",
+        "panelWidth": 1500,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "config-channels.png"
+      },
+      {
+        "url": "config/query",
+        "label": "会话查询",
+        "panelWidth": 1500,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "config-query.png"
+      },
+      {
+        "url": "settings/workspace",
+        "label": "工作区设置",
+        "panelWidth": 992,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "settings-workspace.png"
+      },
+      {
+        "url": "settings/appearance",
+        "label": "外观设置",
+        "panelWidth": 1160,
+        "backdropHeight": 1249.09375,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "settings-appearance.png"
+      },
+      {
+        "url": "settings/system",
+        "label": "系统设置",
+        "panelWidth": 992,
+        "backdropHeight": 1016,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "settings-system.png"
+      }
+    ],
+    "mobile": [
+      {
+        "url": "board",
+        "label": "事项看板",
+        "panelWidth": 372.828125,
+        "backdropHeight": 1317.578125,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "board.png"
+      },
+      {
+        "url": "inbox",
+        "label": "收件箱",
+        "panelWidth": 372.828125,
+        "backdropHeight": 1411.984375,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "inbox.png"
+      },
+      {
+        "url": "review",
+        "label": "待复核",
+        "panelWidth": 372.828125,
+        "backdropHeight": 783,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "review.png"
+      },
+      {
+        "url": "todos",
+        "label": "待办",
+        "panelWidth": 372.828125,
+        "backdropHeight": 878.109375,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "todos.png"
+      },
+      {
+        "url": "notices",
+        "label": "通知",
+        "panelWidth": 372.828125,
+        "backdropHeight": 783,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "notices.png"
+      },
+      {
+        "url": "calendar",
+        "label": "日历",
+        "panelWidth": 372.828125,
+        "backdropHeight": 785.5625,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "calendar.png"
+      },
+      {
+        "url": "config/local",
+        "label": "本地配置",
+        "panelWidth": 372.828125,
+        "backdropHeight": 1626.78125,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "config-local.png"
+      },
+      {
+        "url": "config/channels",
+        "label": "渠道连接",
+        "panelWidth": 372.828125,
+        "backdropHeight": 1464.640625,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "config-channels.png"
+      },
+      {
+        "url": "config/query",
+        "label": "会话查询",
+        "panelWidth": 372.828125,
+        "backdropHeight": 783,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "config-query.png"
+      },
+      {
+        "url": "settings/workspace",
+        "label": "工作区设置",
+        "panelWidth": 372.828125,
+        "backdropHeight": 1028.4375,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "settings-workspace.png"
+      },
+      {
+        "url": "settings/appearance",
+        "label": "外观设置",
+        "panelWidth": 372.828125,
+        "backdropHeight": 1120.5625,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "settings-appearance.png"
+      },
+      {
+        "url": "settings/system",
+        "label": "系统设置",
+        "panelWidth": 372.828125,
+        "backdropHeight": 783,
+        "overflow": 0,
+        "baseline": "match",
+        "image": "settings-system.png"
+      }
+    ]
+  },
+  "exceptions": []
+}

@@ -2010,6 +2010,36 @@ test('工作区清除后渠道原文和查询投递不可重放且隔离其他�
   assert.equal(retained.text, '另一工作区的原文保留。')
 })
 
+test('本人单条消息删除会清理关联渠道回执并阻止同一来源重放', async t => {
+  const fixture = await createBridgeFixture(t)
+  await fixture.enableConnection()
+  const { access, owner } = fixture
+  const event = fixture.event('delete-channel-message', '仅用于单条删除回归的渠道原文')
+  const stored = await fixture.request('POST', eventPath, event)
+  assert.equal(stored.statusCode, 201, stored.body)
+  assert.equal(stored.json().disposition, 'stored')
+  assert.ok(stored.json().deliveryId)
+  const deliveryAttemptId = randomUUID()
+  const consumed = await fixture.request('POST', `/bridge/v1/deliveries/${stored.json().deliveryId}/consume`, {
+    authorizationVersion: fixture.connection.authorizationVersion,
+    attemptId: deliveryAttemptId,
+  })
+  assert.equal(consumed.statusCode, 200, consumed.body)
+
+  const message = access.messages.get(owner.userId, owner.workspaceId, stored.json().messageId)
+  const deleted = await fixture.adminRequest('DELETE',
+    `/api/v1/workspaces/${owner.workspaceId}/messages/${message.id}`, {
+      expectedVersion: message.version,
+      expectedItemVersion: message.item?.version ?? null,
+    })
+  assert.equal(deleted.statusCode, 204, deleted.body)
+  assert.equal(fixture.database.prepare('SELECT 1 FROM bridge_events WHERE id = ?').get(stored.json().eventId), undefined)
+  assert.equal(fixture.database.prepare('SELECT 1 FROM bridge_deliveries WHERE event_id = ?').get(stored.json().eventId), undefined)
+  assert.equal(fixture.database.prepare('SELECT 1 FROM bridge_delivery_attempts WHERE delivery_id = ? AND attempt_id = ?')
+    .get(stored.json().deliveryId, deliveryAttemptId), undefined)
+  assertProblem(await fixture.request('POST', eventPath, event), 409, 'SOURCE_CLEARED')
+})
+
 test('企微群许可在实际消费时核对当前审批摘要并要求可信 @', async t => {
   const fixture = await createBridgeFixture(t)
   const enabled = await fixture.enableConnection({ includeGroup: true })

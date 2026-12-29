@@ -164,7 +164,8 @@ export function RecoveryWorkbench({ recoveryId }) {
     </>
   }
 
-  return <WorkbenchFrame workspace={workspace} workspaces={workspaces} section={section} overview={overview?.data}
+  return <WorkbenchFrame appearanceAccountId={current?.data?.user?.id}
+    workspace={workspace} workspaces={workspaces} section={section} overview={overview?.data}
     onWorkspaceChange={selectWorkspace} onSelectSection={selectSection} recoveryHeader={mode}>
     {content}
     {current?.data && <details className="recovery-location">

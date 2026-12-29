@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { formatTimestamp } from '../core/validation.mjs'
 import { createDataRetention } from '../storage/data-retention.mjs'
 import { inWriteTransaction, isStorageEnvironmentError } from '../storage/sqlite.mjs'
-import { ApiError, notFound } from './problem.mjs'
+import { ApiError, checkVersion, forbidden, notFound } from './problem.mjs'
 
 const confirmationLifetime = 5 * 60 * 1000
 const downloadLifetime = 15 * 60 * 1000
@@ -190,6 +190,25 @@ export function createDataManagement(db, {
         if (!file) throw notFound()
         recordAudit({ workspaceId, actorUserId: userId, action: 'data.download', subjectId: id })
         return file.payload
+      })
+    },
+
+    deleteMessage(userId, workspaceId, messageId, { expectedVersion, expectedItemVersion }) {
+      return inWriteTransaction(db, () => {
+        const message = messages.get(userId, workspaceId, messageId)
+        if (message.ownerUserId !== userId) throw forbidden()
+        checkVersion(expectedVersion, message.version)
+        checkVersion(expectedItemVersion, message.item?.version ?? null)
+
+        const counts = retention.clearMessage(workspaceId, messageId, { timestamp: now() })
+        if (!counts) throw notFound()
+        recordAudit({
+          workspaceId,
+          actorUserId: userId,
+          action: 'message.delete',
+          subjectId: messageId,
+          details: { scope: 'message', counts },
+        })
       })
     },
 

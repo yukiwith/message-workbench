@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiProblem, messagePath, requestJson } from './api.js'
+import { MessageDeleteAction } from './message-delete.jsx'
+import { queueSections } from './workbench.jsx'
 
 const dateFields = new Set(['dueAt', 'startAt', 'endAt'])
 
@@ -350,6 +352,7 @@ export function MessageInspector({
   onRetryExtraction,
   readOnly,
   apiPrefix,
+  onDelete,
 }) {
   const [highlightedField, setHighlightedField] = useState('')
   const backControl = section === 'board' ? (
@@ -440,7 +443,7 @@ export function MessageInspector({
         <dt>{fieldNames[field] || field}</dt>
         <dd className="evidence-value">
           <span>{formattedValue}</span>
-          {hasManualEvidence && <Chip>人工修订</Chip>}
+          {hasManualEvidence && !queueSections.has(section) && <Chip>人工修订</Chip>}
           {found && evidenceOffset(text, found) && (
             <button
               className="quiet-link"
@@ -500,6 +503,9 @@ export function MessageInspector({
           <button className="button quiet" type="button" onClick={onToggleVisibility} disabled={actionBusy}>
             {detail.visibility === 'workspace' ? '设为仅自己可见' : '共享给工作区成员'}
           </button>
+        )}
+        {!readOnly && isOwner && !actionBusy && onDelete && (
+          <MessageDeleteAction message={detail} title={displayTitle} onDelete={onDelete} />
         )}
         {isNotification && !canReview && <span className="small muted">已读状态只记录在当前成员名下</span>}
       </div>

@@ -3,6 +3,7 @@ import { createRequestKey, errorHasKnownNoWrite } from './api.js'
 import { useNativeDialog } from './dialogs.jsx'
 import { workspaceTimeZones } from './time.js'
 import { Icon } from './workbench.jsx'
+import { WorkbenchSelect } from './workbench-select.jsx'
 
 export function WorkspaceMenu({ workspace, workspaces, canCreate, onSelect, onCreate, describeError }) {
   const [expanded, setExpanded] = useState(false)
@@ -115,10 +116,10 @@ export function WorkspaceMenu({ workspace, workspaces, canCreate, onSelect, onCr
             </label>
             {[...name.trim()].length > 40 && <p className="small muted">名称最多 40 个字符。</p>}
             <label className="field" htmlFor="create-workspace-zone"><span>时区</span>
-              <select id="create-workspace-zone" className="input" value={timeZone} disabled={busy}
+              <WorkbenchSelect id="create-workspace-zone" className="input" value={timeZone} disabled={busy}
                 onChange={event => setTimeZone(event.target.value)}>
                 {workspaceTimeZones.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              </WorkbenchSelect>
             </label>
             {error && <p className="banner" data-tone="danger" role="alert">{error}</p>}
           </div>

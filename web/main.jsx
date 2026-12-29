@@ -10,6 +10,8 @@ import { LocalSetupPage, WorkspaceSettingsPage } from './local-settings.jsx'
 import { LoginPage } from './login.jsx'
 import { RecoveryWorkbench } from './recovery-view.jsx'
 import { ConversationQueryPage, SystemSettingsPage } from './system-panels.jsx'
+import { AppearanceSettings } from './appearance/AppearanceSettings.jsx'
+import { WorkbenchMotion } from './motion/WorkbenchMotion.jsx'
 import { dateTimeLocalToIso, formatDateTimeLocal } from './time.js'
 import {
   GroupedSettings, InboxStats, MessageQueue, PageHeading, QueueEmpty, WorkbenchFrame,
@@ -24,7 +26,7 @@ const PAGE_SIZE = 20
 const emptyFilters = { q: '', source: '', state: '' }
 const settingsRoutes = {
   setup: 'config/local', channels: 'config/channels', query: 'config/query',
-  workspace: 'settings/workspace', system: 'settings/system',
+  workspace: 'settings/workspace', appearance: 'settings/appearance', system: 'settings/system',
 }
 const settingsSectionsByPath = new Map(Object.entries(settingsRoutes).map(([section, path]) => [path, section]))
 
@@ -140,6 +142,7 @@ function App({ returningFromRecovery }) {
   const [workspaces, setWorkspaces] = useState([])
   const [workspaceId, setWorkspaceId] = useState('')
   const [authError, setAuthError] = useState('')
+  const [deleteNotice, setDeleteNotice] = useState(null)
   const [authReload, setAuthReload] = useState(0)
   const [system, setSystem] = useState(null)
   const [systemError, setSystemError] = useState('')
@@ -393,9 +396,10 @@ function App({ returningFromRecovery }) {
             || scopeRef.current.generation !== scope.generation
             || scopeRef.current.workspaceId !== workspaceId) return
         const items = Array.isArray(data?.items) ? data.items : []
-        setMessages(itemKind ? items.map(messageRowForItem) : items)
+        const rows = itemKind ? items.map(messageRowForItem) : items
+        setMessages(rows)
         setNextCursor(data?.nextCursor || null)
-        if (!selectedMessageRef.current && items.length > 0) chooseMessage(items[0].id)
+        if (!selectedMessageRef.current && rows.length > 0) chooseMessage(rows[0].id)
       })
       .catch(error => {
         if (controller.signal.aborted || error?.name === 'AbortError') return
@@ -546,6 +550,7 @@ function App({ returningFromRecovery }) {
 
   const applySection = useCallback((nextSection, { state = '', messageId = '', groupConnectionId = '' } = {}) => {
     setSection(nextSection)
+    setDeleteNotice(null)
     setGroupConnectionId(groupConnectionId)
     setSearchDraft('')
     setFilters({ ...emptyFilters, state })
@@ -988,7 +993,9 @@ function App({ returningFromRecovery }) {
         if (selectedMessageRef.current === item.messageId) {
           setDetail(previous => previous?.id === item.messageId ? { ...previous, item: data } : previous)
         }
+        return data
       }
+      return null
     } catch (error) {
       if (currentScope() && error instanceof ApiProblem && error.code === 'VERSION_CONFLICT') {
         refreshMessageLists()
@@ -1092,6 +1099,42 @@ function App({ returningFromRecovery }) {
     setComposeOpen(true)
   }
 
+  async function deleteMessage(message, title) {
+    const scope = scopeRef.current
+    if (!workspaceId || scope.workspaceId !== workspaceId || selectedMessageRef.current !== message.id) {
+      throw new Error('当前消息已切换，请重新打开后删除。')
+    }
+    try {
+      await requestJson(messagePath(workspaceId, message.id), {
+        method: 'DELETE',
+        csrfToken: session?.csrfToken,
+        body: { expectedVersion: message.version, expectedItemVersion: message.item?.version ?? null },
+      })
+    } catch (error) {
+      if (scopeRef.current === scope && error instanceof ApiProblem && error.code === 'VERSION_CONFLICT') {
+        refreshMessageLists()
+        if (selectedMessageRef.current === message.id) setDetailReload(value => value + 1)
+      }
+      throw error
+    }
+    if (scopeRef.current !== scope) return
+    const route = currentWorkbenchRoute()
+    if (selectedMessageRef.current === message.id) {
+      resetQueuePosition()
+      if (route.messageId === message.id) writeWorkbenchRoute(route.section, '', true)
+      requestAnimationFrame(() => document.getElementById('page-content')?.focus({ preventScroll: true }))
+    }
+    const clearedKeys = new Set(receiptAttemptsRef.current.filter(attempt => attempt.receipt?.messageId === message.id)
+      .map(attempt => attempt.key))
+    if (clearedKeys.size > 0) {
+      setReceiptAttempts(current => current.filter(attempt => !clearedKeys.has(attempt.key)))
+      setActiveReceiptId(current => clearedKeys.has(current) ? '' : current)
+      setMessageDraft(current => clearedKeys.has(current.key) ? emptyMessageDraft() : current)
+    }
+    refreshMessageLists()
+    if (route.section === section) setDeleteNotice({ workspaceId, section, title })
+  }
+
   if (authStatus === 'checking' || authStatus === 'signingIn') {
     return <LoginPage busy error="" onSubmit={signIn} />
   }
@@ -1112,11 +1155,14 @@ function App({ returningFromRecovery }) {
     onConfirmCandidate={confirmCandidate} onKeepCurrent={keepCurrentCandidate}
     onToggleCompletion={() => performItemAction('completion', currentDetail?.item)}
     onToggleReading={() => performItemAction('reading', currentDetail?.item)}
-    actionBusy={actionBusy || reviewBusy} actionError={actionError} />
+    actionBusy={actionBusy || reviewBusy} actionError={actionError}
+    onDelete={queueSections.has(section) ? deleteMessage : undefined} />
   const settings = { workspace, user: session?.user, onSaveWorkspace: saveWorkspace,
     onSelectSection: selectSection, describeError: problemMessage }
   let content
-  if (section === 'system') {
+  if (section === 'appearance') {
+    content = <AppearanceSettings key={session.user.id} userId={session.user.id} />
+  } else if (section === 'system') {
     content = <SystemSettingsPage system={system} systemError={systemError} csrfToken={session?.csrfToken}
       reloadSystem={reloadSystem} describeError={problemMessage} />
   } else if (!workspace) {
@@ -1177,6 +1223,12 @@ function App({ returningFromRecovery }) {
         canCreateWorkspaces={Boolean(system?.canCreateWorkspaces)} onCreateWorkspace={createWorkspace}
         describeError={problemMessage} onCompose={openComposer} onLogout={logout}>
         {authError && <p className="banner" data-tone="danger" role="alert">{authError}</p>}
+        {deleteNotice?.workspaceId === workspaceId && deleteNotice.section === section && (
+          <div className="toast" data-tone="success" role="status">
+            <span>已删除「{deleteNotice.title}」</span>
+            <button className="feedback-close" type="button" aria-label="关闭提示" onClick={() => setDeleteNotice(null)}>关闭</button>
+          </div>
+        )}
         {content}
       </WorkbenchFrame>
       <MessageComposer
@@ -1220,4 +1272,5 @@ function WorkbenchEntry() {
     : <App returningFromRecovery={route.returning} />
 }
 
-createRoot(document.getElementById('root')).render(<WorkbenchEntry />)
+const root = document.getElementById('root')
+createRoot(root).render(<><WorkbenchEntry /><WorkbenchMotion root={root} /></>)

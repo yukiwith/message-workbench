@@ -1,0 +1,60 @@
+.board-day.board-clock-card {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 176px;
+  padding: 9px 13px;
+  border: 1px solid #dbe3f3;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 12px rgba(31, 53, 91, 0.09);
+  color: #243858;
+  font-size: inherit;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.board-clock-icon {
+  display: grid;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: #edf1ff;
+  color: #344fca;
+}
+
+.board-clock-time {
+  grid-column: 2;
+  color: #142847;
+  font-size: 22px;
+  font-weight: 760;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-clock-date {
+  grid-column: 2;
+  color: #485d7c;
+  font-size: 13px;
+  font-weight: 580;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .board-day.board-clock-card {
+    grid-template-columns: 30px minmax(0, 1fr);
+    min-width: 154px;
+    gap: 2px 8px;
+    padding: 7px 10px;
+  }
+
+  .board-clock-icon { width: 30px; height: 30px; }
+  .board-clock-time { font-size: 19px; }
+  .board-clock-date { font-size: 12px; }
+}

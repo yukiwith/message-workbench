@@ -50,6 +50,10 @@ export function createDataRetention(db, { recordAudit, now = Date.now }) {
   const selectExpired = db.prepare(`
     INSERT INTO temp.data_removal_raw SELECT id FROM (${retentionRows}) WHERE expires_at <= ?
   `)
+  const selectMessage = db.prepare(`
+    INSERT INTO temp.data_removal_raw SELECT raw_id FROM messages WHERE workspace_id = ? AND id = ?
+  `)
+  const hasRemovalTarget = db.prepare('SELECT 1 FROM temp.data_removal_raw LIMIT 1')
   const selectEvents = db.prepare(`
     INSERT INTO temp.data_removal_events SELECT e.id FROM bridge_events e
     WHERE e.workspace_id = ? AND (
@@ -59,6 +63,10 @@ export function createDataRetention(db, { recordAudit, now = Date.now }) {
         )
       ))
     )
+  `)
+  const selectMessageEvents = db.prepare(`
+    INSERT INTO temp.data_removal_events
+    SELECT id FROM bridge_events WHERE workspace_id = ? AND message_id = ?
   `)
   const sources = db.prepare(`
     SELECT r.id, r.workspace_id, r.channel_id, r.connection_id, r.conversation_id, r.external_message_id,
@@ -103,6 +111,19 @@ export function createDataRetention(db, { recordAudit, now = Date.now }) {
   const deleteExtractions = db.prepare(`DELETE FROM extractions WHERE raw_id IN (${rawTargets})`)
   const deleteRaw = db.prepare(`DELETE FROM raw_messages WHERE id IN (${rawTargets})`)
   const deleteEvents = db.prepare(`DELETE FROM bridge_events WHERE id IN (${eventTargets})`)
+  const deleteMessageIncidents = db.prepare(`
+    DELETE FROM channel_incidents WHERE workspace_id = ? AND first_message_id = ?
+  `)
+  const deleteMessageExports = db.prepare(`
+    DELETE FROM data_exports
+    WHERE operation_id IN (
+      SELECT f.operation_id
+      FROM data_exports f
+      JOIN data_operations o ON o.id = f.operation_id
+      JOIN json_each(f.payload, '$.records') AS record
+      WHERE o.workspace_id = ? AND json_extract(record.value, '$.id') = ?
+    )
+  `)
   const deleteIncidents = db.prepare(`
     DELETE FROM channel_incidents WHERE workspace_id = ? AND (
       ? = 1 OR first_message_id IN (${messageTargets}) OR created_at <= ?
@@ -175,6 +196,40 @@ export function createDataRetention(db, { recordAudit, now = Date.now }) {
 
   return {
     clear,
+
+    clearMessage(workspaceId, messageId, { timestamp }) {
+      if (!db.isTransaction) throw new Error('单条消息删除与来源防重放清理须在同一事务执行。')
+      db.exec('DELETE FROM temp.data_removal_events; DELETE FROM temp.data_removal_raw;')
+      selectMessage.run(workspaceId, messageId)
+      if (hasRemovalTarget.get() === undefined) {
+        return null
+      }
+      selectMessageEvents.run(workspaceId, messageId)
+
+      const expiresAt = timestamp + retentionPolicy.replayGuardDays * dayMs
+      for (const source of sources.iterate()) {
+        clearedSources.remember('message', [source.workspace_id, source.channel_id, source.connection_id,
+          source.conversation_id, source.external_message_id], expiresAt)
+      }
+      for (const source of bridgeSources.iterate()) {
+        clearedSources.remember('bridge', [source.workspace_id, source.connection_id, source.source_key], expiresAt)
+      }
+      for (const source of legacySources.iterate(workspaceId)) {
+        clearedSources.remember('m0', [source.legacy_workspace_id, source.legacy_channel_id,
+          source.legacy_connection_id, source.legacy_conversation_id, source.legacy_external_message_id], expiresAt)
+      }
+
+      const counts = countDerived.get({ workspaceId })
+      counts.incidents = deleteMessageIncidents.run(workspaceId, messageId).changes
+      counts.reviewRequests = deleteReviewRequests.run(workspaceId, 0).changes
+      counts.extractionJobs = deleteJobs.run(workspaceId).changes
+      counts.extractions = deleteExtractions.run().changes
+      counts.bridgeEvents = deleteEvents.run().changes
+      counts.rawMessages = deleteRaw.run().changes
+      counts.exportFiles = deleteMessageExports.run(workspaceId, messageId).changes
+      db.exec('DELETE FROM temp.data_removal_events; DELETE FROM temp.data_removal_raw;')
+      return counts
+    },
 
     sweep() {
       const timestamp = now()
