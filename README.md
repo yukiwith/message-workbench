@@ -12,17 +12,15 @@ ZIP 内含工作台和已安装的依赖。解压到新目录，在安装了 Nod
 
 ### Windows 本机自动部署
 
-本机部署任务跟随配置的一个分支，默认是 `feature/develop`。当前 Windows 用户登录期间，任务每分钟检查该分支最新提交的推送流水线。构建、测试和上传全部通过后，任务校验部署 ZIP，按锁文件安装依赖，并在临时库中试启动。确认提交仍是分支最新版本后，任务重启工作台并检查原端口的健康接口。业务数据沿用原目录。
+`feature/develop` 推送的构建、测试和产物上传通过后，GitHub Actions 自动运行 `Deploy to the local Windows workbench`。本机 Windows 计划任务通过 ntfy 的 HTTPS 长连接接收签名事件，核对对应的 GitHub 构建和分支提交，再校验部署 ZIP、安装锁定依赖并用临时库试启动。工作台沿用原数据目录和端口重启。健康检查通过后，本机回传结果，CD 作业才标记成功。
 
-初次安装前，先用正常启动流程初始化原数据目录，并确保当前用户的 Git Credential Manager 已登录 GitHub。运行以下命令准备计划任务，用 `-DataDir`、`-Port` 或 `-Branch` 指定实际配置。
+初次安装前，先用正常启动流程初始化工作台，并让当前 Windows 用户登录 GitHub Credential Manager。在 `%LOCALAPPDATA%\MessageWorkbench-Deploy\events.json` 配置随机 `topic` 和 64 位十六进制签名密钥 `key`。在 GitHub Actions 仓库 Secrets 中保存对应的 `WORKBENCH_CD_TOPIC` 和 `WORKBENCH_CD_KEY`。
 
 ```powershell
-.\scripts\install-local-deploy.ps1 -PrepareOnly
-$deployDirectory = Join-Path $env:LOCALAPPDATA 'MessageWorkbench-Deploy'
-& (Join-Path $deployDirectory 'agent\start-local-live.ps1') -Mode Deploy -DeploymentConfig (Join-Path $deployDirectory 'deployment.json') -StageOnly
+.\scripts\install-local-deploy.ps1
 ```
 
-试启动通过后，退出手动启动的工作台，再用 `Start-ScheduledTask -TaskName MessageWorkbench-Deploy` 接管。后续登录时任务会自动启动。`deploy.log` 记录上线提交、Actions 运行号和实例 PID。新版在线检查失败时，任务尝试启动上一版。若数据库已迁移且上一版不兼容，按日志和本机迁移快照处理。
+首次接管时先退出手动启动的实例。计划任务会随当前 Windows 用户登录启动，`deploy.log` 记录事件、上线提交和实例 PID。若工作站在等待期限内离线，CD 作业会报告失败，恢复在线后可重新运行整条流水线。新版启动失败时，本机尝试启动上一版。若数据库已迁移且上一版不兼容，按日志和本机迁移快照处理。
 
 ## Windows 本机启动
 

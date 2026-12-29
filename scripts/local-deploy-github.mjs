@@ -8,7 +8,8 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
 const apiBase = 'https://api.github.com'
-const workflowFile = 'ci-cd.yml'
+const workflowPath = '.github/workflows/ci-cd.yml'
+const buildJobName = 'Build, test, and package for Windows'
 const credentialTimeoutMs = 10_000
 const requestTimeoutMs = 20_000
 const maxArtifactSize = 512 * 1024 * 1024
@@ -119,6 +120,7 @@ function makeHeaders(token) {
   return {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token}`,
+    'Cache-Control': 'no-cache',
     'X-GitHub-Api-Version': '2022-11-28',
     'User-Agent': 'message-workbench-local-deploy',
   }
@@ -181,12 +183,6 @@ async function apiJson(url, token) {
   } catch {
     throw new Error('GitHub API response is invalid.')
   }
-}
-
-function compareRuns(left, right) {
-  return left.run_number - right.run_number
-    || (left.run_attempt ?? 0) - (right.run_attempt ?? 0)
-    || left.id - right.id
 }
 
 async function fetchArtifactRedirect(url, token) {
@@ -294,10 +290,6 @@ export async function githubDeploymentSource({ repository, branch }) {
   const repositoryPath = parseRepository(repository)
   const branchPath = encodeBranch(branch)
   const token = await credentialFill(repository)
-  const workflowRunsUrl = new URL(
-    `/repos/${repositoryPath}/actions/workflows/${workflowFile}/runs`,
-    apiBase,
-  )
   const artifactRunsUrl = new URL(`/repos/${repositoryPath}/actions/runs`, apiBase)
 
   async function head() {
@@ -310,52 +302,21 @@ export async function githubDeploymentSource({ repository, branch }) {
     return sha.toLowerCase()
   }
 
-  async function testedRun(sha) {
-    if (!validSha(sha)) throw new Error('GitHub deployment commit is invalid.')
-    const commitSha = sha.toLowerCase()
-    const runs = []
-    const perPage = 100
-    const maxPages = 10
-    let totalCount = 0
+  async function testedRun({ sha, runId, attempt, buildAttempt }) {
+    if (!validSha(sha) || ![runId, attempt, buildAttempt].every(value => Number.isSafeInteger(value) && value > 0)
+      || buildAttempt > attempt) throw new Error('GitHub deployment run is invalid.')
+    const runUrl = new URL(`${artifactRunsUrl}/${runId}`)
+    const run = await apiJson(runUrl, token)
+    if (run.id !== runId || run.path !== workflowPath || run.event !== 'push'
+      || run.head_repository?.full_name !== repository || run.head_branch !== branch
+      || run.head_sha !== sha || run.run_attempt !== attempt || run.status !== 'in_progress') return null
 
-    for (let page = 1; page <= maxPages; page += 1) {
-      const url = new URL(workflowRunsUrl)
-      url.searchParams.set('branch', branch)
-      url.searchParams.set('event', 'push')
-      url.searchParams.set('head_sha', commitSha)
-      url.searchParams.set('per_page', String(perPage))
-      url.searchParams.set('page', String(page))
-
-      const result = await apiJson(url, token)
-      if (!Array.isArray(result.workflow_runs)) {
-        throw new Error('GitHub workflow response is invalid.')
-      }
-
-      totalCount = result.total_count
-      runs.push(...result.workflow_runs.filter(run => (
-        run.event === 'push'
-        && run.head_branch === branch
-        && typeof run.head_sha === 'string'
-        && run.head_sha.toLowerCase() === commitSha
-      )))
-
-      const pages = Number.isSafeInteger(totalCount) ? Math.ceil(totalCount / perPage) : 1
-      if (result.workflow_runs.length < perPage || page >= pages) break
-    }
-
-    const latestRun = runs
-      .filter(run => (
-        Number.isSafeInteger(run.id)
-        && Number.isSafeInteger(run.run_number)
-        && run.run_number > 0
-        && Number.isSafeInteger(run.run_attempt)
-        && run.run_attempt > 0
-      ))
-      .sort(compareRuns)
-      .at(-1)
-
-    if (!latestRun || latestRun.status !== 'completed' || latestRun.conclusion !== 'success') return null
-    return { sha: commitSha, id: latestRun.id, attempt: latestRun.run_attempt }
+    // The workflow remains in progress while the CD job waits for the Windows service.
+    const jobsUrl = new URL(`${runUrl}/attempts/${buildAttempt}/jobs?per_page=20`)
+    const { jobs } = await apiJson(jobsUrl, token)
+    const passed = jobs?.some(job => job.name === buildJobName && job.head_sha === sha
+      && job.run_attempt === buildAttempt && job.status === 'completed' && job.conclusion === 'success')
+    return passed ? { sha, id: runId, attempt: buildAttempt } : null
   }
 
   async function download(run, destination) {

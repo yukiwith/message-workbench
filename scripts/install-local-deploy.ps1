@@ -30,6 +30,10 @@ if ($DataDir -eq $InstallDir -or $DataDir.StartsWith($InstallDir + '\', [StringC
     $InstallDir.StartsWith($DataDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Use separate installation and workbench data directories.'
 }
+$eventConfigPath = Join-Path $InstallDir 'events.json'
+if (-not (Test-Path -LiteralPath $eventConfigPath -PathType Leaf)) {
+    throw 'Configure the deployment event topic and signing key in events.json first.'
+}
 
 $description = 'Message Workbench local deployment from GitHub Actions'
 $existing = Get-ScheduledTask -TaskPath '\' -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -39,7 +43,7 @@ if ($existing -and ($existing.Description -ne $description -or $existing.State -
 
 $agentDir = Join-Path $InstallDir 'agent'
 $null = New-Item -ItemType Directory -Path $agentDir -Force
-foreach ($filename in 'local-deploy.mjs', 'local-deploy-github.mjs') {
+foreach ($filename in 'local-deploy.mjs', 'local-deploy-events.mjs', 'local-deploy-github.mjs') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $filename) -Destination $agentDir -Force
 }
 $launcher = Join-Path $agentDir 'start-local-live.ps1'

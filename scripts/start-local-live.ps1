@@ -3,8 +3,7 @@ param(
     [string]$Mode = 'Workbench',
     [switch]$AllowUndatedWeComLive,
     [switch]$WeComOnly,
-    [string]$DeploymentConfig,
-    [switch]$StageOnly
+    [string]$DeploymentConfig
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,9 +45,22 @@ try {
     if ($Mode -eq 'Deploy') {
         $previousEnvironment['NODE_TLS_REJECT_UNAUTHORIZED'] = $env:NODE_TLS_REJECT_UNAUTHORIZED
         $env:NODE_TLS_REJECT_UNAUTHORIZED = '1'
-        $deploymentArguments = @((Join-Path $PSScriptRoot 'local-deploy.mjs'), $DeploymentConfig)
-        if ($StageOnly) { $deploymentArguments += '--stage-only' }
-        & $deployment.nodePath --use-system-ca @deploymentArguments
+        $previousEnvironment['WORKBENCH_DEPLOY_TASK_PIPE'] = $env:WORKBENCH_DEPLOY_TASK_PIPE
+        $env:WORKBENCH_DEPLOY_TASK_PIPE = '1'
+        $startInfo = [Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = $deployment.nodePath
+        $startInfo.Arguments = '--use-system-ca "{0}" "{1}"' -f (Join-Path $PSScriptRoot 'local-deploy.mjs'), $DeploymentConfig
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        # The worker receives EOF when Task Scheduler stops this launcher.
+        $startInfo.RedirectStandardInput = $true
+        $worker = [Diagnostics.Process]::Start($startInfo)
+        try {
+            $worker.WaitForExit()
+            $runExitCode = $worker.ExitCode
+        } finally {
+            $worker.Dispose()
+        }
     } elseif ($Mode -eq 'Gateway') {
         $previousEnvironment['WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME'] = $env:WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME
         $env:WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME = if ($AllowUndatedWeComLive) { '1' } else { '0' }
@@ -57,10 +69,12 @@ try {
         $bridgeArguments = @('--use-system-ca', 'scripts/run-live-direct-bridge.mjs')
         if ($WeComOnly) { $bridgeArguments += '--wecom-only' }
         node @bridgeArguments
+        $runExitCode = $LASTEXITCODE
     } else {
         node server/start.mjs
+        $runExitCode = $LASTEXITCODE
     }
-    if ($LASTEXITCODE -ne 0) { throw "本机进程退出，退出码为 $LASTEXITCODE。" }
+    if ($runExitCode -ne 0) { throw "本机进程退出，退出码为 $runExitCode。" }
 } finally {
     foreach ($name in $previousEnvironment.Keys) {
         [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
