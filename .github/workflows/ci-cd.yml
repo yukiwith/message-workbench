@@ -10,6 +10,8 @@ jobs:
     name: Build, test, and package for Windows
     runs-on: windows-2025
     timeout-minutes: 20
+    outputs:
+      deployment_attempt: ${{ github.run_attempt }}
     env:
       PACKAGE_FILE: message-workbench-windows-x64-${{ github.sha }}-${{ github.run_attempt }}.zip
       DEPLOY_FILE: message-workbench-deploy-windows-x64-${{ github.sha }}-${{ github.run_attempt }}.zip
@@ -64,3 +66,29 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 14
+
+  deploy-local:
+    name: Deploy to the local Windows workbench
+    needs: windows
+    if: github.repository == 'yukiwith/message-workbench' && github.ref == 'refs/heads/feature/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+
+    steps:
+      - name: Check out the deployment dispatcher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Dispatch deployment and wait for workbench readiness
+        env:
+          WORKBENCH_CD_TOPIC: ${{ secrets.WORKBENCH_CD_TOPIC }}
+          WORKBENCH_CD_KEY: ${{ secrets.WORKBENCH_CD_KEY }}
+          WORKBENCH_CD_BUILD_ATTEMPT: ${{ needs.windows.outputs.deployment_attempt }}
+        run: node scripts/dispatch-local-deploy.mjs

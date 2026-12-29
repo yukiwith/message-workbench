@@ -6,13 +6,14 @@ import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { publishDeploymentEvent, subscribeDeploymentEvents } from './local-deploy-events.mjs'
 import { githubDeploymentSource } from './local-deploy-github.mjs'
 
 const exec = promisify(execFile)
 const configPath = process.argv[2]
-const stageOnly = process.argv[3] === '--stage-only'
 const config = JSON.parse(await readFile(configPath, 'utf8'))
 const installDir = await realpath(dirname(configPath))
+const events = JSON.parse(await readFile(join(installDir, 'events.json'), 'utf8'))
 const releaseRoot = join(installDir, 'releases')
 await mkdir(releaseRoot, { recursive: true })
 const releases = await realpath(releaseRoot)
@@ -22,6 +23,11 @@ const rejectedPath = join(installDir, 'rejected.json')
 const logPath = join(installDir, 'deploy.log')
 const shaPattern = /^[0-9a-f]{40}$/u
 const loopback = '127.0.0.1'
+const shutdown = new AbortController()
+if (process.env.WORKBENCH_DEPLOY_TASK_PIPE === '1') {
+  process.stdin.once('end', () => shutdown.abort())
+  process.stdin.resume()
+}
 
 function log(message) {
   appendFileSync(logPath, `${new Date().toISOString()} ${message}\n`)
@@ -149,79 +155,130 @@ async function prepareRelease(source, run) {
 let active = await readState(activePath)
 let rejected = await readState(rejectedPath)
 let application
+let queued = Promise.resolve()
 
-async function restoreActive() {
+function enqueue(operation) {
+  const next = queued.then(operation)
+  queued = next.catch(() => {})
+  return next
+}
+
+function supervise(child, recover = true) {
+  application = child
+  child.once('exit', (code, signal) => {
+    if (application !== child) return
+    application = undefined
+    log(`Workbench PID ${child.pid} exited (${code ?? signal})`)
+    if (recover && !shutdown.signal.aborted) {
+      enqueue(() => restoreActive(false)).catch(error => log(`Restart failed: ${error.message}`))
+    }
+  })
+}
+
+async function stopCurrent() {
+  const previous = application
+  application = undefined
+  try {
+    await stopApplication(previous)
+  } catch (error) {
+    if (!exited(previous)) application = previous
+    throw error
+  }
+}
+
+async function restoreActive(recover = true) {
   if (!active || !exited(application)) return
   await availablePort(config.port)
-  application = await startApplication(join(releases, active.sha), config.dataDir, config.port)
+  supervise(await startApplication(join(releases, active.sha), config.dataDir, config.port), recover)
   log(`Serving ${active.sha} on port ${config.port} (PID ${application.pid})`)
 }
 
-async function deploy(source, run) {
+async function deploy(source, request, run) {
   const directory = await prepareRelease(source, run)
-  const currentRun = await source.testedRun(run.sha)
-  if (currentRun?.id !== run.id || currentRun.attempt !== run.attempt) return
-  if (await source.head() !== run.sha) return
+  if (shutdown.signal.aborted || Date.now() >= request.expiresAt) return 'superseded'
+  if (!await source.testedRun(request) || await source.head() !== run.sha) {
+    return 'superseded'
+  }
   if (exited(application)) await availablePort(config.port)
 
   const previous = active
-  await stopApplication(application)
+  await stopCurrent()
   try {
-    application = await startApplication(directory, config.dataDir, config.port)
+    supervise(await startApplication(directory, config.dataDir, config.port))
     const deployed = { sha: run.sha, runId: run.id, deployedAt: new Date().toISOString() }
     await saveState(activePath, deployed)
     active = deployed
   } catch (error) {
     log(`Deployment ${run.sha} failed: ${error.message}`)
-    rejected = run
+    rejected = { sha: run.sha, id: run.id, attempt: request.attempt }
     try {
-      await stopApplication(application)
+      await stopCurrent()
       await restoreActive()
     } finally {
       await saveState(rejectedPath, rejected)
     }
-    return
+    return 'failed'
   }
 
   log(`Deployed ${run.sha} from Actions run ${run.id}/${run.attempt} on port ${config.port} (PID ${application.pid})`)
-  for (const entry of await readdir(releases, { withFileTypes: true })) {
-    if (entry.isDirectory() && shaPattern.test(entry.name) && entry.name !== active.sha && entry.name !== previous?.sha) {
-      const obsolete = join(releases, entry.name)
-      if ((await realpath(obsolete)).toLowerCase() === obsolete.toLowerCase()) {
-        await rm(obsolete, { recursive: true, force: true, maxRetries: 3 })
+  try {
+    for (const entry of await readdir(releases, { withFileTypes: true })) {
+      if (entry.isDirectory() && shaPattern.test(entry.name) && entry.name !== active.sha && entry.name !== previous?.sha) {
+        const obsolete = join(releases, entry.name)
+        if ((await realpath(obsolete)).toLowerCase() === obsolete.toLowerCase()) {
+          await rm(obsolete, { recursive: true, force: true, maxRetries: 3 })
+        }
       }
     }
+  } catch (error) {
+    log(`Release cleanup failed: ${error.message}`)
+  }
+  return 'deployed'
+}
+
+function accepts(request) {
+  const now = Date.now()
+  return request?.type === 'deploy'
+    && request.repository === config.repository && request.branch === config.branch
+    && typeof request.sha === 'string' && shaPattern.test(request.sha)
+    && typeof request.requestId === 'string' && /^[0-9a-f-]{36}$/u.test(request.requestId)
+    && [request.runId, request.attempt, request.buildAttempt].every(value => Number.isSafeInteger(value) && value > 0)
+    && Number.isSafeInteger(request.expiresAt) && request.expiresAt > now && request.expiresAt <= now + 16 * 60_000
+}
+
+async function handleRequest(request) {
+  log(`Received CI deployment event for ${request.sha} from Actions run ${request.runId}/${request.attempt}`)
+  const source = await githubDeploymentSource(config)
+  const run = await source.testedRun(request)
+  if (!run || await source.head() !== request.sha) return 'superseded'
+  if (active?.sha === request.sha && !exited(application) && await healthy(config.port)) return 'deployed'
+  if (rejected?.id === request.runId && rejected.attempt === request.attempt) return 'failed'
+  return deploy(source, request, run)
+}
+
+async function reply(request, status) {
+  const { requestId, sha, runId, attempt } = request
+  try {
+    await publishDeploymentEvent(events, 'result', { type: 'result', requestId, sha, runId, attempt, status })
+  } catch {
+    log(`Could not deliver the deployment result for Actions run ${runId}/${attempt}`)
   }
 }
 
-if (stageOnly) {
-  const source = await githubDeploymentSource(config)
-  const sha = await source.head()
-  const run = await source.testedRun(sha)
-  if (!run) throw new Error(`Branch ${config.branch} has no successful push run for ${sha}`)
-  await prepareRelease(source, run)
-  console.log(sha)
-} else {
-  log(`Watching ${config.repository} branch ${config.branch} on port ${config.port}`)
-  let lastError
-  while (true) {
-    try {
-      await restoreActive().catch(error => {
-        const message = `Active version startup failed: ${error.message}`
-        if (message !== lastError) log(message)
-        lastError = message
-      })
-      const source = await githubDeploymentSource(config)
-      const sha = await source.head()
-      if (sha !== active?.sha) {
-        const run = await source.testedRun(sha)
-        if (run && (run.id !== rejected?.id || run.attempt !== rejected.attempt)) await deploy(source, run)
-      }
-      lastError = undefined
-    } catch (error) {
-      if (error.message !== lastError) log(error.message)
-      lastError = error.message
-    }
-    await delay(60_000)
+await enqueue(() => restoreActive()).catch(error => log(`Active version startup failed: ${error.message}`))
+log(`Subscribing to CI deployment events for ${config.repository} branch ${config.branch} on port ${config.port}`)
+try {
+  for await (const request of subscribeDeploymentEvents(events, 'request', {
+    signal: shutdown.signal,
+    onConnected: () => log('CI deployment event stream connected'),
+  })) {
+    if (!accepts(request)) continue
+    const status = await enqueue(() => handleRequest(request)).catch(error => {
+      log(`Deployment ${request.sha} failed: ${error.message}`)
+      return 'failed'
+    })
+    await reply(request, status)
   }
+} finally {
+  await enqueue(stopCurrent)
 }
