@@ -1,0 +1,105 @@
+{
+  "case": "M2-WECHAT",
+  "date": "2026-12-21",
+  "result": "passed",
+  "scope": "Authorized personal WeChat direct chat with two synthetic appointment messages",
+  "displayTimeZone": "Asia/Shanghai",
+  "build": {
+    "commit": "059033d",
+    "openClaw": "2026.12.12 (7ee53db)",
+    "wechatPlugin": "2.4.10",
+    "sqliteSchema": 8
+  },
+  "connection": {
+    "suffix": "…e0cd3c",
+    "qrBoundAt": "2026-12-21T07:05:36.506Z",
+    "directPeerVerifiedAt": "2026-12-21T07:12:46.248Z",
+    "holderConfirmedOfficialPluginReply": true,
+    "originalPollerStoppedBy": "2026-12-21T07:13:41.533Z",
+    "sameAccountStayedConfigured": true,
+    "gatewayOnlineCheckInWeb": true,
+    "directConversationAuthorized": true,
+    "senderMappingVerified": true,
+    "enabledInWebAt": "2026-12-21T07:14:47.717Z",
+    "authorizationVersion": 4
+  },
+  "intake": [
+    {
+      "marker": "M2-WECHAT-1221-APPT",
+      "messageSuffix": "…9b8f6e",
+      "original": "【M2-WECHAT-1221-APPT】办事大厅预约。2026年12月22日14:30至15:00，办理测试资料领取。",
+      "originalMatchesSample": true,
+      "occurredAt": "2026-12-21T07:15:25.822Z",
+      "receivedAt": "2026-12-21T07:15:21.792Z",
+      "disposition": "stored",
+      "visibility": "private",
+      "attempts": 1,
+      "receipt": "accepted",
+      "receiptAt": "2026-12-21T07:15:22.153Z",
+      "holderConfirmedMobileReceipt": true
+    },
+    {
+      "marker": "M2-WECHAT-1221-AMBIGUOUS",
+      "messageSuffix": "…7b6e4e",
+      "original": "【M2-WECHAT-1221-AMBIGUOUS】另有一项办事大厅预约，日期和时间待通知。",
+      "originalMatchesSample": true,
+      "occurredAt": "2026-12-21T07:15:45.186Z",
+      "receivedAt": "2026-12-21T07:15:41.076Z",
+      "disposition": "stored",
+      "visibility": "private",
+      "attempts": 1,
+      "receipt": "accepted",
+      "receiptAt": "2026-12-21T07:15:41.437Z",
+      "holderConfirmedMobileReceipt": true,
+      "processingState": "review_required",
+      "reviewReason": "MODEL_DISABLED",
+      "itemCount": 0
+    }
+  ],
+  "webReviewAndCalendar": {
+    "messageSuffix": "…9b8f6e",
+    "originalAndSourceVerifiedInInbox": true,
+    "reviewMethod": "manual_review",
+    "confirmedAt": "2026-12-21T07:19:41.914Z",
+    "itemKind": "schedule",
+    "title": "【M2-WECHAT-1221-APPT】办事大厅预约",
+    "startAtUtc": "2026-12-22T06:30:00.000Z",
+    "endAtUtc": "2026-12-22T07:00:00.000Z",
+    "calendarDayVisible": "12月22日星期二，1 项日程",
+    "calendarTimeVisible": "12/22 14:30 至 12/22 15:00",
+    "calendarOpenedSameWeChatOriginal": true
+  },
+  "query": {
+    "command": "后续日程",
+    "kind": "upcoming",
+    "sameAuthorizedDirectConversationAndSender": true,
+    "receivedAt": "2026-12-21T07:20:46.679Z",
+    "attempts": 1,
+    "receipt": "accepted",
+    "receiptAt": "2026-12-21T07:20:47.004Z",
+    "holderConfirmedMobileReceipt": true,
+    "holderConfirmedTitleAndTimes": true,
+    "confirmation": "收到，标题和起止时间都正确"
+  },
+  "isolation": {
+    "liveSignedIngressControl": {
+      "checkedAt": "2026-12-21T07:15:32.785Z",
+      "unregisteredSourceConversation": true,
+      "httpStatus": 422,
+      "errorCode": "SOURCE_UNVERIFIED",
+      "storedOriginals": 0,
+      "queryRegistrations": 0,
+      "upcomingDeliveries": 0,
+      "expectedSourceRejectionIncidents": 1
+    },
+    "isolatedFixtureControl": {
+      "otherWorkspaceAppointmentVisible": false
+    }
+  },
+  "channelStatusAtClose": {
+    "checkedAt": "2026-12-21T07:23:24.973Z",
+    "workbenchHealth": "ready",
+    "wechat": { "status": "enabled", "gateway": "online" },
+    "wecom": { "status": "enabled", "gateway": "online" }
+  }
+}

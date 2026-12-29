@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { inWriteTransaction } from '../storage/sqlite.mjs'
+import { createClearedSources } from '../storage/cleared-sources.mjs'
 import { ApiError, checkVersion, forbidden, notFound } from '../access/problem.mjs'
 import { getCandidateView, getItemView } from './item-view.mjs'
 import { createHistoryReader, createHistoryWriter } from './history.mjs'
@@ -144,6 +145,7 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
   const listHistory = createHistoryReader(db, paginate)
   const writeHistory = createHistoryWriter(db, { now })
   const writeMessageSource = createMessageSourceWriter(db, writeHistory)
+  const clearedSources = createClearedSources(db)
 
   function requireVisible(userId, workspaceId, messageId, { permission, ownerOnly = false } = {}) {
     requireMember(userId, workspaceId)
@@ -250,6 +252,9 @@ export function createMessageService(db, { requireMember, paginate, now = Date.n
         }
 
         const timestamp = now()
+        if (clearedSources.has('message', [workspaceId, 'web', 'web', userId, submissionId], timestamp)) {
+          throw new ApiError(409, 'SOURCE_CLEARED', '该提交对应的原文已清除，不能再次收件。')
+        }
         const messageId = saveSource({ workspaceId, userId, channel: 'web', connectionId: 'web', conversationId: userId,
           sourceMessageId: submissionId, senderId: userId, occurredAt, text, timestamp, timeZone: member.time_zone })
         if (!messageId) throw new ApiError(409, 'SOURCE_CONFLICT', '该网页来源键已关联到无法核对的原文。')

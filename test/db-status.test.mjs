@@ -43,7 +43,7 @@ test('未初始化状态检查不创建数据目录或锁文件', async t => {
   assert.equal(existsSync(path.join(dataDir, '.writer-lock.sqlite')), false)
 })
 
-test('v8 状态显示待升级，升到 v9 后返回升级前快照和 SHA-256', async t => {
+test('v8 状态显示待升级，升到当前版后返回升级前快照和 SHA-256', async t => {
   const dataDir = await createTempDirectory(t, 'message-workbench-status-upgrade-')
   const databasePath = path.join(dataDir, 'workbench.sqlite')
   const backupsDir = path.join(dataDir, 'backups')
@@ -57,13 +57,14 @@ test('v8 状态显示待升级，升到 v9 后返回升级前快照和 SHA-256',
 
     const pending = await readDatabaseStatus(dataDir)
     assert.equal(pending.schemaVersion, 8)
-    assert.equal(pending.supportedSchemaVersion, 9)
+    const currentVersion = schemaMigrations.at(-1).version
+    assert.equal(pending.supportedSchemaVersion, currentVersion)
     assert.equal(pending.migrationStatus, 'pending')
-    assert.deepEqual(pending.pendingVersions, [9])
+    assert.deepEqual(pending.pendingVersions, [9, 10])
 
     await migrateDatabase(database, { backupsDir })
     const current = await readDatabaseStatus(dataDir)
-    assert.equal(current.schemaVersion, 9)
+    assert.equal(current.schemaVersion, currentVersion)
     assert.equal(current.migrationStatus, 'current')
     assert.deepEqual(current.pendingVersions, [])
     assert.match(current.latestBackup.id, /^schema-v8-/u)
@@ -75,12 +76,12 @@ test('v8 状态显示待升级，升到 v9 后返回升级前快照和 SHA-256',
     assert.equal(current.latestBackup.sha256,
       createHash('sha256').update(snapshotBytes).digest('hex'))
 
-    const importSnapshotDirectory = path.join(backupsDir, 'm0-import-v9-test')
+    const importSnapshotDirectory = path.join(backupsDir, `m0-import-v${currentVersion}-test`)
     await mkdir(importSnapshotDirectory)
     await copyDatabaseSnapshot(database, path.join(importSnapshotDirectory, 'workbench.sqlite'))
     const withImportSnapshot = await readDatabaseStatus(dataDir)
-    assert.equal(withImportSnapshot.latestBackup.id, 'm0-import-v9-test')
-    assert.equal(withImportSnapshot.latestBackup.schemaVersion, 9)
+    assert.equal(withImportSnapshot.latestBackup.id, `m0-import-v${currentVersion}-test`)
+    assert.equal(withImportSnapshot.latestBackup.schemaVersion, currentVersion)
     assert.equal(withImportSnapshot.latestBackup.integrity, 'ok')
   } finally {
     database.close()

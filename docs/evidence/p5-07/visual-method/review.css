@@ -1,0 +1,35 @@
+  :root { font: 15px/1.6 system-ui, "Microsoft YaHei UI", sans-serif; color: #18263d; background: #f5f7fa; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  main { width: min(100% - 32px, 1240px); margin: 32px auto 56px; }
+  h1, h2, p, figure { margin: 0; }
+  h1 { font-size: clamp(24px, 4vw, 32px); line-height: 1.25; }
+  h2 { font-size: 17px; }
+  header > p, .description { margin-top: 6px; color: #496079; }
+  a, button { color: #243e9c; }
+  button, select, textarea, input { font: inherit; }
+  :focus-visible { outline: 2px solid #2f51c5; outline-offset: 3px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 20px 0; }
+  .bar label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button, select { min-height: 40px; padding: 5px 12px; border: 1px solid #aab7cc; border-radius: 6px; background: #fff; }
+  button { cursor: pointer; }
+  button:disabled, select:disabled { color: #52617a; cursor: default; }
+  .primary { color: #fff; background: #2f49a9; border-color: #2f49a9; }
+  .comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .comparison figure { min-width: 0; }
+  figcaption { padding: 6px 0; font-weight: 650; }
+  .picture { display: grid; place-items: center; min-height: 180px; overflow: hidden; border: 1px solid #aab7cc; border-radius: 6px; background: #fff; }
+  .picture img { display: block; max-width: 100%; width: 100%; height: auto; }
+  .picture p { padding: 18px; color: #496079; }
+  .comparison[data-filter="gray"] img { filter: grayscale(1); }
+  .comparison[data-filter="blur"] img { filter: grayscale(1) blur(3px); }
+  .uploads { display: grid; gap: 10px; margin-top: 20px; }
+  .uploads label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .study-link { display: inline-block; margin-top: 16px; }
+  #trial-frame { margin: 16px 0; }
+  #trial-status { min-height: 26px; margin-top: 12px; }
+  #trial-questions { max-width: 620px; margin-top: 18px; }
+  #trial-questions ol { padding-inline-start: 1.4em; }
+  textarea { display: block; width: 100%; margin-top: 6px; padding: 8px; border: 1px solid #aab7cc; border-radius: 6px; }
+  @media (max-width: 700px) { .comparison { grid-template-columns: minmax(0, 1fr); } }

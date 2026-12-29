@@ -1,0 +1,1207 @@
+{
+  "title": "P5-07 visual study acceptance",
+  "createdAt": "2026-12-21T09:35:38.262Z",
+  "fixture": {
+    "binding": "127.0.0.1, ephemeral port",
+    "apiRoutes": 0,
+    "workspaceData": "synthetic in-memory state from docs/03-原型/p5-07/p5-07.js",
+    "allowlistedPaths": [
+      "/p5-07/visual-study/index.html",
+      "/p5-07/visual-study/settings-study.css",
+      "/p5-07/p5-07.css",
+      "/p5-07/p5-07.js",
+      "/prototype.css",
+      "/workspace.css",
+      "/visual.css",
+      "/visual-settings.css",
+      "/visual-method/review.html",
+      "/visual-method/review.css",
+      "/visual-method/review.js",
+      "/visual-method/A-desktop-color.png",
+      "/visual-method/B-desktop-color.png"
+    ],
+    "blockedRequests": []
+  },
+  "browser": {
+    "engine": "Playwright Chromium",
+    "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "viewportRuns": [
+      {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "touchTargets": [
+          {
+            "label": "跳到主要内容",
+            "width": 110,
+            "height": 39.6875
+          },
+          {
+            "label": "打开导航",
+            "width": 38,
+            "height": 40
+          },
+          {
+            "label": "发布工作区 个人工作区",
+            "width": 96,
+            "height": 44
+          },
+          {
+            "label": "2 项临期事项 未来 14 天 · 按到期时间排序 查看事项",
+            "width": 358,
+            "height": 69.390625
+          },
+          {
+            "label": "留存规则",
+            "width": 358,
+            "height": 32
+          },
+          {
+            "label": "导出可查看记录",
+            "width": 121,
+            "height": 44
+          },
+          {
+            "label": "北京时间 · Asia/Shanghai 东京 · Asia/Tokyo 洛杉矶 · America/Los_Angeles",
+            "width": 358,
+            "height": 44
+          },
+          {
+            "label": "清除工作区数据",
+            "width": 121,
+            "height": 44
+          },
+          {
+            "label": "打开完整离线原型",
+            "width": 104,
+            "height": 36
+          },
+          {
+            "label": "演示设置",
+            "width": 52,
+            "height": 36
+          },
+          {
+            "label": "",
+            "width": 52,
+            "height": 40.28125
+          },
+          {
+            "label": "",
+            "width": 52,
+            "height": 20.140625
+          },
+          {
+            "label": "",
+            "width": 52,
+            "height": 313.4375
+          },
+          {
+            "label": "",
+            "width": 52,
+            "height": 273.75
+          }
+        ]
+      }
+    ]
+  },
+  "screenshots": [
+    {
+      "file": "docs/evidence/p5-07/visual-method/B-desktop-color.png",
+      "variant": "color"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/B-desktop-grayscale.png",
+      "variant": "grayscale"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/B-desktop-blur.png",
+      "variant": "blur"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/B-desktop-first-5s.png",
+      "variant": "color"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/A-desktop-color.png",
+      "variant": "color"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/A-desktop-grayscale.png",
+      "variant": "grayscale"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/A-desktop-blur.png",
+      "variant": "blur"
+    },
+    {
+      "file": "docs/evidence/p5-07/visual-method/B-mobile-390x844-color.png",
+      "variant": "color"
+    }
+  ],
+  "measurements": [
+    {
+      "layout": "B: attention priority (default)",
+      "viewportLabel": "desktop-1365x900",
+      "viewport": {
+        "width": 1365,
+        "height": 900
+      },
+      "scroll": {
+        "documentWidth": 1365,
+        "documentClientWidth": 1365,
+        "bodyWidth": 1365,
+        "bodyClientWidth": 1365,
+        "documentHeight": 900
+      },
+      "elements": {
+        "#workspace-picker": {
+          "text": "发布工作区 个人工作区",
+          "visible": true,
+          "box": {
+            "x": 168.75,
+            "y": 9.5,
+            "width": 101,
+            "height": 44,
+            "right": 269.75,
+            "bottom": 53.5
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "13px",
+            "weight": "600",
+            "lineHeight": "normal"
+          },
+          "color": "rgb(243, 246, 255)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#page-title": {
+          "text": "工作区设置",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 96,
+            "width": 920,
+            "height": 36.390625,
+            "right": 1250.5,
+            "bottom": 132.390625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "28px",
+            "weight": "690",
+            "lineHeight": "36.4px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-disclosure": {
+          "text": "2 项临期事项 未来 14 天 · 按到期时间排序 查看事项",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 236.015625,
+            "width": 920,
+            "height": 71.953125,
+            "right": 1250.5,
+            "bottom": 307.96875
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgb(238, 241, 255)"
+        },
+        "#upcoming-summary": {
+          "text": "2 项临期事项",
+          "visible": true,
+          "box": {
+            "x": 374.5,
+            "y": 248.015625,
+            "width": 148.6875,
+            "height": 28.15625,
+            "right": 523.1875,
+            "bottom": 276.171875
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "22px",
+            "weight": "690",
+            "lineHeight": "28.16px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-items": {
+          "text": "确认预发布包版本 待办 · 未完成 · 林宁 · 已共享 7 天后到期 整理测试环境构建日志 待办 · 未完成 · 林宁 12 天后到期",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 307.96875,
+            "width": 920,
+            "height": 124.15625,
+            "right": 1250.5,
+            "bottom": 432.125
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#retention-default": {
+          "text": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 307.96875,
+            "width": 920,
+            "height": 76.4375,
+            "right": 1250.5,
+            "bottom": 384.40625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#export-actions": {
+          "text": "导出可查看记录",
+          "visible": true,
+          "box": {
+            "x": 1129.5,
+            "y": 433.625,
+            "width": 121,
+            "height": 44,
+            "right": 1250.5,
+            "bottom": 477.625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#timezone-select": {
+          "text": "北京时间 · Asia/Shanghai 东京 · Asia/Tokyo 洛杉矶 · America/Los_Angeles",
+          "visible": true,
+          "box": {
+            "x": 1025.5,
+            "y": 572,
+            "width": 225,
+            "height": 44,
+            "right": 1250.5,
+            "bottom": 616
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "normal"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgb(255, 255, 255)"
+        },
+        "#danger-section": {
+          "text": "危险操作 清除工作区数据 删除本工作区的业务记录。成员和连接设置会保留。 清除工作区数据",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 660.21875,
+            "width": 920,
+            "height": 110.375,
+            "right": 1250.5,
+            "bottom": 770.59375
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        }
+      },
+      "dataLayout": "priority",
+      "retentionText": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+      "upcomingText": "2 项临期事项",
+      "upcomingItemIds": [
+        "release-01",
+        "release-02"
+      ],
+      "timezone": "Asia/Shanghai"
+    },
+    {
+      "layout": "A: ordinary settings rows",
+      "viewportLabel": "desktop-1365x900",
+      "viewport": {
+        "width": 1365,
+        "height": 900
+      },
+      "scroll": {
+        "documentWidth": 1365,
+        "documentClientWidth": 1365,
+        "bodyWidth": 1365,
+        "bodyClientWidth": 1365,
+        "documentHeight": 900
+      },
+      "elements": {
+        "#workspace-picker": {
+          "text": "发布工作区 个人工作区",
+          "visible": true,
+          "box": {
+            "x": 168.75,
+            "y": 9.5,
+            "width": 101,
+            "height": 44,
+            "right": 269.75,
+            "bottom": 53.5
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "13px",
+            "weight": "600",
+            "lineHeight": "normal"
+          },
+          "color": "rgb(243, 246, 255)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#page-title": {
+          "text": "工作区设置",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 96,
+            "width": 920,
+            "height": 36.390625,
+            "right": 1250.5,
+            "bottom": 132.390625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "28px",
+            "weight": "690",
+            "lineHeight": "36.4px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-disclosure": {
+          "text": "2 项临期事项 未来 14 天 · 按到期时间排序 查看事项",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 330.453125,
+            "width": 920,
+            "height": 53.703125,
+            "right": 1250.5,
+            "bottom": 384.15625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-summary": {
+          "text": "2 项临期事项",
+          "visible": true,
+          "box": {
+            "x": 360.5,
+            "y": 338.453125,
+            "width": 148.6875,
+            "height": 17.90625,
+            "right": 509.1875,
+            "bottom": 356.359375
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "620",
+            "lineHeight": "17.92px"
+          },
+          "color": "rgb(84, 99, 124)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-items": {
+          "text": "确认预发布包版本 待办 · 未完成 · 林宁 · 已共享 7 天后到期 整理测试环境构建日志 待办 · 未完成 · 林宁 12 天后到期",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 384.15625,
+            "width": 920,
+            "height": 124.15625,
+            "right": 1250.5,
+            "bottom": 508.3125
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#retention-default": {
+          "text": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 222.015625,
+            "width": 920,
+            "height": 76.4375,
+            "right": 1250.5,
+            "bottom": 298.453125
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#export-actions": {
+          "text": "导出可查看记录",
+          "visible": true,
+          "box": {
+            "x": 1129.5,
+            "y": 401.375,
+            "width": 121,
+            "height": 44,
+            "right": 1250.5,
+            "bottom": 445.375
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#timezone-select": {
+          "text": "北京时间 · Asia/Shanghai 东京 · Asia/Tokyo 洛杉矶 · America/Los_Angeles",
+          "visible": true,
+          "box": {
+            "x": 1025.5,
+            "y": 539.75,
+            "width": 225,
+            "height": 44,
+            "right": 1250.5,
+            "bottom": 583.75
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "normal"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgb(255, 255, 255)"
+        },
+        "#danger-section": {
+          "text": "危险操作 清除工作区数据 删除本工作区的业务记录。成员和连接设置会保留。 清除工作区数据",
+          "visible": true,
+          "box": {
+            "x": 330.5,
+            "y": 627.96875,
+            "width": 920,
+            "height": 110.375,
+            "right": 1250.5,
+            "bottom": 738.34375
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        }
+      },
+      "dataLayout": "rows",
+      "retentionText": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+      "upcomingText": "2 项临期事项",
+      "upcomingItemIds": [
+        "release-01",
+        "release-02"
+      ],
+      "timezone": "Asia/Shanghai"
+    },
+    {
+      "layout": "B: attention priority (default)",
+      "viewportLabel": "mobile-390x844",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "scroll": {
+        "documentWidth": 390,
+        "documentClientWidth": 390,
+        "bodyWidth": 390,
+        "bodyClientWidth": 390,
+        "documentHeight": 1017
+      },
+      "elements": {
+        "#workspace-picker": {
+          "text": "发布工作区 个人工作区",
+          "visible": true,
+          "box": {
+            "x": 58,
+            "y": 8,
+            "width": 96,
+            "height": 44,
+            "right": 154,
+            "bottom": 52
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "12px",
+            "weight": "600",
+            "lineHeight": "normal"
+          },
+          "color": "rgb(243, 246, 255)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#page-title": {
+          "text": "工作区设置",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 85,
+            "width": 358,
+            "height": 33.796875,
+            "right": 374,
+            "bottom": 118.796875
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "26px",
+            "weight": "690",
+            "lineHeight": "33.8px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-disclosure": {
+          "text": "2 项临期事项 未来 14 天 · 按到期时间排序 查看事项",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 222.421875,
+            "width": 358,
+            "height": 69.390625,
+            "right": 374,
+            "bottom": 291.8125
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgb(238, 241, 255)"
+        },
+        "#upcoming-summary": {
+          "text": "2 项临期事项",
+          "visible": true,
+          "box": {
+            "x": 56,
+            "y": 234.421875,
+            "width": 148.6875,
+            "height": 25.59375,
+            "right": 204.6875,
+            "bottom": 260.015625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "20px",
+            "weight": "690",
+            "lineHeight": "25.6px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#upcoming-items": {
+          "text": "确认预发布包版本 待办 · 未完成 · 林宁 · 已共享 7 天后到期 整理测试环境构建日志 待办 · 未完成 · 林宁 12 天后到期",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 291.8125,
+            "width": 358,
+            "height": 124.15625,
+            "right": 374,
+            "bottom": 415.96875
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#retention-default": {
+          "text": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 291.8125,
+            "width": 358,
+            "height": 76.4375,
+            "right": 374,
+            "bottom": 368.25
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#export-actions": {
+          "text": "导出可查看记录",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 469.6875,
+            "width": 358,
+            "height": 44,
+            "right": 374,
+            "bottom": 513.6875
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        },
+        "#timezone-select": {
+          "text": "北京时间 · Asia/Shanghai 东京 · Asia/Tokyo 洛杉矶 · America/Los_Angeles",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 660.0625,
+            "width": 358,
+            "height": 44,
+            "right": 374,
+            "bottom": 704.0625
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "16px",
+            "weight": "400",
+            "lineHeight": "normal"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgb(255, 255, 255)"
+        },
+        "#danger-section": {
+          "text": "危险操作 清除工作区数据 删除本工作区的业务记录。成员和连接设置会保留。 清除工作区数据",
+          "visible": true,
+          "box": {
+            "x": 16,
+            "y": 748.0625,
+            "width": 358,
+            "height": 162.375,
+            "right": 374,
+            "bottom": 910.4375
+          },
+          "font": {
+            "family": "\"Segoe UI\", \"Microsoft YaHei UI\", \"PingFang SC\", system-ui, sans-serif",
+            "size": "14px",
+            "weight": "400",
+            "lineHeight": "21.7px"
+          },
+          "color": "rgb(20, 33, 58)",
+          "background": "rgba(0, 0, 0, 0)"
+        }
+      },
+      "dataLayout": "priority",
+      "retentionText": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+      "upcomingText": "2 项临期事项",
+      "upcomingItemIds": [
+        "release-01",
+        "release-02"
+      ],
+      "timezone": "Asia/Shanghai"
+    }
+  ],
+  "tasks": [
+    {
+      "name": "B layout is the default priority layout",
+      "passed": true,
+      "actual": "priority"
+    },
+    {
+      "name": "B upcoming summary is visible",
+      "passed": true,
+      "box": {
+        "x": 374.5,
+        "y": 248.015625,
+        "width": 148.6875,
+        "height": 28.15625,
+        "right": 523.1875,
+        "bottom": 276.171875
+      }
+    },
+    {
+      "name": "B upcoming summary is within first viewport",
+      "passed": true,
+      "bottom": 276.171875,
+      "viewportHeight": 900
+    },
+    {
+      "name": "B upcoming summary precedes retention default",
+      "passed": true,
+      "upcomingY": 248.015625,
+      "retentionY": 307.96875
+    },
+    {
+      "name": "Danger section follows timezone settings in document order",
+      "passed": true,
+      "timezoneSectionId": "display-section",
+      "dangerSectionId": "danger-section",
+      "dangerFollowsTimezone": true
+    },
+    {
+      "name": "B desktop has no horizontal overflow",
+      "passed": true,
+      "scroll": {
+        "documentWidth": 1365,
+        "documentClientWidth": 1365,
+        "bodyWidth": 1365,
+        "bodyClientWidth": 1365,
+        "documentHeight": 900
+      }
+    },
+    {
+      "name": "B default release workspace shows two expiring items",
+      "passed": true,
+      "itemIds": [
+        "release-01",
+        "release-02"
+      ]
+    },
+    {
+      "name": "B shows the 90-day default retention",
+      "passed": true,
+      "retentionText": "默认留存 从收到原文起计算，涵盖相关事项。 90 天"
+    },
+    {
+      "name": "WCAG A/AA axe report recorded (violations are reported separately)",
+      "passed": true,
+      "violations": 0,
+      "ruleIds": []
+    },
+    {
+      "name": "A layout query selects ordinary settings rows",
+      "passed": true,
+      "actual": "rows"
+    },
+    {
+      "name": "A and B contain the same retention default information",
+      "passed": true,
+      "a": "默认留存 从收到原文起计算，涵盖相关事项。 90 天",
+      "b": "默认留存 从收到原文起计算，涵盖相关事项。 90 天"
+    },
+    {
+      "name": "A presents the same near-expiry summary with lower typographic emphasis",
+      "passed": true,
+      "a": {
+        "fontSize": "14px",
+        "fontWeight": "620"
+      },
+      "b": {
+        "fontSize": "22px",
+        "fontWeight": "690"
+      }
+    },
+    {
+      "name": "A and B show the same synthetic expiring items",
+      "passed": true,
+      "a": [
+        "release-01",
+        "release-02"
+      ],
+      "b": [
+        "release-01",
+        "release-02"
+      ]
+    },
+    {
+      "name": "A desktop has no horizontal overflow",
+      "passed": true,
+      "scroll": {
+        "documentWidth": 1365,
+        "documentClientWidth": 1365,
+        "bodyWidth": 1365,
+        "bodyClientWidth": 1365,
+        "documentHeight": 900
+      }
+    },
+    {
+      "name": "B mobile uses the priority layout",
+      "passed": true,
+      "actual": "priority"
+    },
+    {
+      "name": "B mobile keeps the upcoming summary in the first viewport",
+      "passed": true,
+      "bottom": 260.015625
+    },
+    {
+      "name": "B mobile has no horizontal overflow",
+      "passed": true,
+      "scroll": {
+        "documentWidth": 390,
+        "documentClientWidth": 390,
+        "bodyWidth": 390,
+        "bodyClientWidth": 390,
+        "documentHeight": 1017
+      }
+    },
+    {
+      "name": "WCAG A/AA mobile axe report recorded",
+      "passed": true,
+      "violations": 0
+    },
+    {
+      "name": "Multiple-expiry state contains the two administrator-readable release items",
+      "passed": true,
+      "itemIds": [
+        "release-01",
+        "release-02"
+      ]
+    },
+    {
+      "name": "Zero-expiry task state is clear in the personal workspace",
+      "passed": true,
+      "itemIds": [],
+      "summary": "未来 14 天暂无临期事项"
+    },
+    {
+      "name": "Workspace switch updates visible context",
+      "passed": true,
+      "workspace": "个人工作区"
+    },
+    {
+      "name": "Timezone edit controls appear only after a change",
+      "passed": true
+    },
+    {
+      "name": "Timezone draft remains selected after the simulated one-shot save error",
+      "passed": true,
+      "value": "Asia/Tokyo"
+    },
+    {
+      "name": "Timezone actions remain available after save error",
+      "passed": true
+    },
+    {
+      "name": "Timezone failure simulation is one-shot",
+      "passed": true
+    },
+    {
+      "name": "Timezone draft clears after successful retry",
+      "passed": true
+    },
+    {
+      "name": "Timezone cancel restores the saved value",
+      "passed": true
+    },
+    {
+      "name": "Timezone cancel hides dirty-only actions",
+      "passed": true
+    },
+    {
+      "name": "Wrong export password is rejected with inline feedback",
+      "passed": true,
+      "feedback": "口令不正确，请重新输入。"
+    },
+    {
+      "name": "Wrong password does not create a downloadable export",
+      "passed": true
+    },
+    {
+      "name": "Export download uses an in-page blob URL",
+      "passed": true,
+      "urlScheme": "blob:"
+    },
+    {
+      "name": "Admin export is bound to the selected release workspace",
+      "passed": true,
+      "workspaceId": "release"
+    },
+    {
+      "name": "Admin JSON includes the administrator-owned and shared readable records",
+      "passed": true,
+      "recordIds": [
+        "release-01",
+        "release-02",
+        "release-04"
+      ]
+    },
+    {
+      "name": "Admin JSON excludes Zhou Lan private release-03",
+      "passed": true,
+      "recordIds": [
+        "release-01",
+        "release-02",
+        "release-04"
+      ]
+    },
+    {
+      "name": "Admin JSON contains exactly the readable records in the fixture",
+      "passed": true,
+      "recordIds": [
+        "release-01",
+        "release-02",
+        "release-04"
+      ]
+    },
+    {
+      "name": "Downloaded synthetic JSON parsed in memory",
+      "passed": true,
+      "recordIds": [
+        "release-01",
+        "release-02",
+        "release-04"
+      ],
+      "filePersisted": false
+    },
+    {
+      "name": "Expired download state is visible after the demo expiry action",
+      "passed": true,
+      "status": "下载链接已过期。请重新认证并生成导出。"
+    },
+    {
+      "name": "Permission or workspace changes invalidate an existing export",
+      "passed": true,
+      "status": "当前工作区或数据权限已变化。此导出已失效，请重新认证并生成。"
+    },
+    {
+      "name": "Member view contains the member private item and excludes Lin Ning private release-02",
+      "passed": true,
+      "itemIds": [
+        "release-03",
+        "release-01"
+      ]
+    },
+    {
+      "name": "Member role has no export action",
+      "passed": true
+    },
+    {
+      "name": "Member role has no purge action",
+      "passed": true
+    },
+    {
+      "name": "Member read-only status explains management access",
+      "passed": true,
+      "status": "导出和清除由有数据管理权限的成员操作。"
+    },
+    {
+      "name": "Member cannot edit workspace timezone",
+      "passed": true
+    },
+    {
+      "name": "WCAG A/AA member axe report recorded",
+      "passed": true,
+      "violations": 0
+    },
+    {
+      "name": "Wrong full workspace name is rejected",
+      "passed": true,
+      "feedback": "工作区名称不匹配，请输入完整名称。"
+    },
+    {
+      "name": "Wrong name does not clear workspace records",
+      "passed": true
+    },
+    {
+      "name": "Cancel closes the purge confirmation dialog",
+      "passed": true
+    },
+    {
+      "name": "Cancel leaves workspace data intact",
+      "passed": true
+    },
+    {
+      "name": "Successful purge reports completion and audit ID",
+      "passed": true,
+      "resultText": "清除完成\n\n发布工作区 · AUD-P507-0001\n\n工作区业务数据已清除。\n4\n条原文及关联记录\n1\n份草案\n4\n项事项\n2\n条群披露\n1\n条待发回复\n1\n份暂存导出\n\n已保留 2 名成员和 2 项连接设置。\n\n有历史备份待核对。恢复前须重新应用清除记录。\n返回工作区设置"
+    },
+    {
+      "name": "Successful purge reports retained workspace members and connections",
+      "passed": true,
+      "resultText": "清除完成\n\n发布工作区 · AUD-P507-0001\n\n工作区业务数据已清除。\n4\n条原文及关联记录\n1\n份草案\n4\n项事项\n2\n条群披露\n1\n条待发回复\n1\n份暂存导出\n\n已保留 2 名成员和 2 项连接设置。\n\n有历史备份待核对。恢复前须重新应用清除记录。\n返回工作区设置"
+    },
+    {
+      "name": "Purge result remains visible in the page after closing dialog",
+      "passed": true
+    },
+    {
+      "name": "Purge retains both workspace entries",
+      "passed": true
+    },
+    {
+      "name": "Purged release workspace has no remaining near-expiry records",
+      "passed": true
+    },
+    {
+      "name": "Other workspace data remains after release purge and is readable to its owner",
+      "passed": true,
+      "itemIds": [
+        "personal-02"
+      ]
+    },
+    {
+      "name": "Other workspace remains selectable after purge",
+      "passed": true
+    },
+    {
+      "name": "Five-second review starts with comparison images hidden",
+      "passed": true
+    },
+    {
+      "name": "Five-second review starts with recall questions hidden",
+      "passed": true
+    },
+    {
+      "name": "Five-second review reveals recall questions at about five seconds",
+      "passed": true,
+      "elapsedMs": 5517
+    }
+  ],
+  "accessibility": [
+    {
+      "state": "B desktop, default administrator view",
+      "tags": [
+        "wcag2a",
+        "wcag2aa",
+        "wcag21a",
+        "wcag21aa",
+        "wcag22a",
+        "wcag22aa"
+      ],
+      "violations": [],
+      "passes": 25,
+      "incomplete": []
+    },
+    {
+      "state": "B mobile, default administrator view",
+      "tags": [
+        "wcag2a",
+        "wcag2aa",
+        "wcag21a",
+        "wcag21aa",
+        "wcag22a",
+        "wcag22aa"
+      ],
+      "violations": [],
+      "passes": 25,
+      "incomplete": []
+    },
+    {
+      "state": "B desktop, member read-only view",
+      "tags": [
+        "wcag2a",
+        "wcag2aa",
+        "wcag21a",
+        "wcag21aa",
+        "wcag22a",
+        "wcag22aa"
+      ],
+      "violations": [],
+      "passes": 25,
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "nodes": [
+            {
+              "target": [
+                ".study-heading > p"
+              ],
+              "summary": "Fix any of the following:\n  Element's background color could not be determined because it is overlapped by another element"
+            },
+            {
+              "target": [
+                "#workspace-data-name"
+              ],
+              "summary": "Fix any of the following:\n  Element's background color could not be determined because it is overlapped by another element"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fiveSecondReview": {
+    "status": "ui-and-timer-verified-human-recall-pending",
+    "elapsedMs": 5517,
+    "humanRecall": "not collected by automation",
+    "screenshots": [
+      "docs/evidence/p5-07/visual-method/A-desktop-color.png",
+      "docs/evidence/p5-07/visual-method/B-desktop-color.png"
+    ]
+  },
+  "failures": [
+    {
+      "case": "visual hierarchy, layout comparison, screenshots and responsive overflow",
+      "passed": true,
+      "durationMs": 8910
+    },
+    {
+      "case": "workspace states and timezone error/retry/cancel",
+      "passed": true,
+      "durationMs": 7310
+    },
+    {
+      "case": "admin export scope, wrong password, stale exports and member read-only",
+      "passed": true,
+      "durationMs": 6387
+    },
+    {
+      "case": "purge wrong name, cancel, completion and workspace isolation",
+      "passed": true,
+      "durationMs": 2977
+    },
+    {
+      "case": "five-second review tool visibility and timer",
+      "passed": true,
+      "durationMs": 6288
+    }
+  ]
+}

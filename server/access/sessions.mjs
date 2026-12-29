@@ -77,6 +77,9 @@ export function createSessionService(db, { now = Date.now } = {}) {
   const userByName = db.prepare(`
     SELECT id, username, password_hash, status FROM users WHERE username = ?
   `)
+  const userById = db.prepare(`
+    SELECT id, username, password_hash, status FROM users WHERE id = ?
+  `)
   const sessionByToken = db.prepare(`
     SELECT s.user_id, s.idle_expires_at, s.absolute_expires_at,
            u.username, u.status
@@ -126,11 +129,19 @@ export function createSessionService(db, { now = Date.now } = {}) {
     }
   }
 
-  function reserveAttempt(accountKey, timestamp) {
+  function reserveAttempt(accountKey, timestamp, requiredSession = null) {
     return inWriteTransaction(db, () => {
       const cutoff = timestamp - LOGIN_WINDOW_MS
       deleteOldAttempts.run(cutoff)
       deleteExpiredSessions.run(timestamp, timestamp)
+
+      if (requiredSession) {
+        const currentSession = sessionByToken.get(requiredSession.tokenHash)
+        if (!currentSession || currentSession.user_id !== requiredSession.userId
+            || currentSession.status !== 'active') {
+          throw loginRequired()
+        }
+      }
 
       const global = globalAttemptCount.get(cutoff)
       if (global.count >= INSTANCE_ATTEMPT_LIMIT) throw rateLimited(global.oldest, timestamp)
@@ -150,6 +161,29 @@ export function createSessionService(db, { now = Date.now } = {}) {
     })
   }
 
+  function markAttemptSucceeded(attemptId) {
+    inWriteTransaction(db, () => {
+      if (finishAttempt.run('succeeded', attemptId).changes !== 1) {
+        throw new Error('登录尝试状态已变化。')
+      }
+    })
+  }
+
+  async function verifyAttempt(attemptId, password, passwordHash, status) {
+    let matches
+    try {
+      matches = await withPasswordCheckSlot(() => verifyPassword(password, passwordHash))
+    } catch {
+      markAttemptFailed(attemptId)
+      throw new ApiError(503, 'MAINTENANCE', '口令校验暂时不可用，请稍后重试。', { retryable: true })
+    }
+
+    if (!matches || status !== 'active') {
+      markAttemptFailed(attemptId)
+      throw invalidCredentials()
+    }
+  }
+
   function setCookie(token, absoluteExpiresAt) {
     const expires = new Date(absoluteExpiresAt).toUTCString()
     return `${cookieName}=${token}; Path=/api/v1; HttpOnly; SameSite=Strict; Max-Age=43200; Expires=${expires}`
@@ -166,19 +200,7 @@ export function createSessionService(db, { now = Date.now } = {}) {
       const accountKey = usernameKey(username)
       const initialUser = userByName.get(username)
       const attemptId = reserveAttempt(accountKey, now())
-      let matches
-
-      try {
-        matches = await withPasswordCheckSlot(() => verifyPassword(password, initialUser?.password_hash))
-      } catch {
-        markAttemptFailed(attemptId)
-        throw new ApiError(503, 'MAINTENANCE', '口令校验暂时不可用，请稍后重试。', { retryable: true })
-      }
-
-      if (!matches || initialUser?.status !== 'active') {
-        markAttemptFailed(attemptId)
-        throw invalidCredentials()
-      }
+      await verifyAttempt(attemptId, password, initialUser?.password_hash, initialUser?.status)
 
       const priorToken = cookieToken(cookie, cookieName)
       const priorTokenHash = priorToken ? tokenDigest(priorToken) : null
@@ -209,6 +231,60 @@ export function createSessionService(db, { now = Date.now } = {}) {
       return {
         view: { user, csrfToken, expiresAt: new Date(idleExpiresAt).toISOString() },
         setCookie: setCookie(sessionToken, absoluteExpiresAt),
+      }
+    },
+
+    async reauthenticate(context, password, onVerified) {
+      if (typeof context?.tokenHash !== 'string' || typeof context.user?.id !== 'string') {
+        throw loginRequired()
+      }
+      validatePasswordInput(password)
+      if (typeof onVerified !== 'function') throw new TypeError('重新认证回调无效。')
+
+      const initialUser = userById.get(context.user.id)
+      if (!initialUser || initialUser.status !== 'active') throw loginRequired()
+      const accountKey = usernameKey(initialUser.username)
+      const attemptId = reserveAttempt(accountKey, now(), {
+        tokenHash: context.tokenHash,
+        userId: context.user.id,
+      })
+      await verifyAttempt(attemptId, password, initialUser.password_hash, initialUser.status)
+
+      let callbackStarted = false
+      try {
+        const result = inWriteTransaction(db, () => {
+          const timestamp = now()
+          const currentSession = sessionByToken.get(context.tokenHash)
+          if (!currentSession || currentSession.user_id !== context.user.id
+              || currentSession.status !== 'active' || timestamp >= currentSession.idle_expires_at
+              || timestamp >= currentSession.absolute_expires_at) {
+            deleteSession.run(context.tokenHash)
+            finishAttempt.run('succeeded', attemptId)
+            return { error: loginRequired() }
+          }
+
+          const currentUser = userById.get(context.user.id)
+          if (!currentUser || currentUser.status !== 'active'
+              || currentUser.password_hash !== initialUser.password_hash) {
+            finishAttempt.run('failed', attemptId)
+            return { error: invalidCredentials() }
+          }
+
+          if (finishAttempt.run('succeeded', attemptId).changes !== 1) {
+            throw new Error('登录尝试状态已变化。')
+          }
+          callbackStarted = true
+          const value = onVerified()
+          if (value && typeof value.then === 'function') {
+            throw new TypeError('重新认证回调必须在当前事务中同步完成。')
+          }
+          return { value }
+        })
+        if (result.error) throw result.error
+        return result.value
+      } catch (error) {
+        if (callbackStarted) markAttemptSucceeded(attemptId)
+        throw error
       }
     },
 

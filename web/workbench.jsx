@@ -38,7 +38,9 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
   const [menuOpen, setMenuOpen] = useState(false)
   const menuToggleRef = useRef(null)
   const username = user?.displayName || user?.username || ''
-  const identity = `${workspace?.role === 'admin' ? '管理员' : '成员'} · ${username}`
+  const role = workspace?.role === 'admin' ? '管理员' : '成员'
+  const identity = `${role} · ${username}`
+  const showingSettings = section === 'workspace' && Boolean(workspace)
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -57,7 +59,7 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
         event.preventDefault()
         document.getElementById('page-content')?.focus()
       }}>跳到主要内容</a>
-      <header className="topbar">
+      <header className={`topbar${showingSettings ? ' settings-study-topbar' : ''}`}>
         <button type="button" className="button icon-only menu-toggle" ref={menuToggleRef} aria-label={menuOpen ? '关闭导航' : '打开导航'}
           aria-expanded={menuOpen} aria-controls="sidebar" onClick={() => setMenuOpen(value => !value)}>
           <Icon name="menu" />
@@ -88,18 +90,21 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
           <button type="button" className="button primary topbar-paste" onClick={onCompose} disabled={!workspace}>
             <Icon name="plus" />粘贴消息
           </button>
-          <button type="button" className="button identity" id="identity" data-page="workspace" aria-label={`${identity}，打开工作区设置`}
+          {showingSettings ? <div className="study-identity" id="current-identity" role="group" aria-label="当前登录身份">
+            <span className="study-avatar" aria-hidden="true">{[...username][0]}</span>
+            <span className="study-identity-text"><strong>{username}</strong><span>{role}</span></span>
+          </div> : <button type="button" className="button identity" id="identity" data-page="workspace" aria-label={`${identity}，打开工作区设置`}
             disabled={!workspace} onClick={() => {
               setMenuOpen(false)
               onSelectSection('workspace')
             }}>
             <span className="avatar" aria-hidden="true">{[...username][0]}</span>
             <span className="identity-label">{identity}</span>
-          </button>
+          </button>}
           <button type="button" className="button quiet topbar-logout" data-testid="logout-button" onClick={onLogout}>退出</button>
         </div>
       </header>
-      <div className="app-shell">
+      <div className={`app-shell${showingSettings ? ' settings-study' : ''}`}>
         <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
           <nav id="navigation" aria-label="工作台导航">
             {navigation.map(group => (
@@ -123,6 +128,14 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
               </div>
             ))}
           </nav>
+          {showingSettings && <div className="settings-mobile-actions">
+            <button type="button" className="nav-item" onClick={() => { setMenuOpen(false); onOpenDemo('guide') }}>
+              <Icon name="play" /><span>场景演示</span>
+            </button>
+            <button type="button" className="nav-item" onClick={() => { setMenuOpen(false); onCompose() }}>
+              <Icon name="plus" /><span>粘贴消息</span>
+            </button>
+          </div>}
           <div className="sidebar-foot">
             <span className="demo-dot" aria-hidden="true" />
             <span>本机工作台 <small>{version}</small></span>
@@ -130,7 +143,8 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
           </div>
         </aside>
         <button type="button" className="mobile-scrim" aria-label="关闭导航" hidden={!menuOpen} onClick={() => setMenuOpen(false)} />
-        <main id="page-content" className="main-shell" tabIndex={-1}>{children}</main>
+        <main id="page-content" className={`main-shell${showingSettings ? ' study-main' : ''}`} tabIndex={-1}
+          aria-labelledby={showingSettings ? 'page-title' : undefined}>{children}</main>
       </div>
     </>
   )

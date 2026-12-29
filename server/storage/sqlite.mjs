@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 export function openSQLite(path) {
   const db = new DatabaseSync(path)
   try {
-    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 1000; PRAGMA synchronous = FULL;')
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 1000; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;')
     return db
   } catch (error) {
     db.close()

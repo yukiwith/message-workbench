@@ -51,6 +51,11 @@ export const schemaMigrations = Object.freeze([
     name: 'm0-import-sources',
     sql: readFileSync(new URL('./migrations/009-m0-import-sources.sql', import.meta.url), 'utf8'),
   }),
+  Object.freeze({
+    version: 10,
+    name: 'workspace-data-management',
+    sql: readFileSync(new URL('./migrations/010-workspace-data-management.sql', import.meta.url), 'utf8'),
+  }),
 ])
 
 export class MaintenanceError extends Error {}

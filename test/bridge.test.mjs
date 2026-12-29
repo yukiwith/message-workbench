@@ -161,7 +161,7 @@ async function createBridgeFixture(t, {
     return adminCredentials
   }
 
-  async function adminRequest(method, url, body) {
+  async function adminRequest(method, url, body, additionalHeaders = {}) {
     const credentials = await getAdminCredentials()
     return app.inject({
       method,
@@ -175,9 +175,32 @@ async function createBridgeFixture(t, {
           'content-type': 'application/json',
           'x-workbench-csrf': credentials.csrfToken,
         }),
+        ...additionalHeaders,
       },
       ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
     })
+  }
+
+  async function purgeWorkspace(workspaceId = owner.workspaceId) {
+    const workspace = access.workspaces.get(owner.userId, workspaceId)
+    const confirmation = await adminRequest('POST', '/api/v1/session/reauth', {
+      workspaceId,
+      purpose: 'data_purge',
+      password: adminPassword,
+    })
+    assert.equal(confirmation.statusCode, 200, confirmation.body)
+
+    const response = await adminRequest('POST', `/api/v1/workspaces/${workspaceId}/data-purges`, {
+      scope: 'workspace',
+      confirmName: workspace.name,
+    }, {
+      'x-workbench-confirmation': confirmation.json().confirmationToken,
+      'idempotency-key': randomUUID(),
+    })
+    assert.equal(response.statusCode, 202, response.body)
+    assert.equal(response.json().state, 'queued')
+    assert.equal(access.data.processNext(), true)
+    return access.data.getOperation(owner.userId, workspaceId, response.json().id)
   }
 
   function statePath(connectionId = connection.id) {
@@ -341,6 +364,7 @@ async function createBridgeFixture(t, {
     outsideSecret,
     request,
     adminRequest,
+    purgeWorkspace,
     restart,
     reportOnline,
     grantConnectionAccess,
@@ -1880,6 +1904,96 @@ test('许可仅消费一次，not_sent 可有限重试，撤销后允许旧在�
   const stopped = await consume(revokedDelivery, randomUUID())
   assert.equal(stopped.statusCode, 409, stopped.body)
   assert.equal(stopped.json().code, 'AUTHORIZATION_CHANGED')
+})
+
+test('工作区清除后渠道原文和查询投递不可重放且隔离其他工作区', async t => {
+  const fixture = await createBridgeFixture(t)
+  await fixture.enableConnection({ includeGroup: true })
+  const { access, owner } = fixture
+  const originalWorkspace = owner.workspaceId
+
+  const storedEvent = fixture.event('purged-channel-message', '这条渠道原文会被清除')
+  const stored = await fixture.request('POST', eventPath, storedEvent)
+  assert.equal(stored.statusCode, 201, stored.body)
+  assert.equal(stored.json().disposition, 'stored')
+  const group = access.conversations.listConversations(owner.userId, originalWorkspace, fixture.connection.id, {})
+    .items.find(conversation => conversation.type === 'group')
+  const reviewed = access.items.review(owner.userId, originalWorkspace, stored.json().messageId, randomUUID(), {
+    decision: 'manual', expectedVersion: 1, item: { kind: 'todo', title: '合成清除核对事项', action: '核对群批准状态' },
+  }).view
+  const approval = access.disclosures.put(owner.userId, originalWorkspace, reviewed.id, group.id, {
+    expectedVersion: null, contentVersion: reviewed.contentVersion, state: 'approved', summary: '合成群摘要',
+  })
+  assert.equal(approval.view.state, 'approved')
+
+  const attemptedQueryEvent = fixture.event('purged-query-with-attempt', '今天待办')
+  const attemptedQuery = await fixture.request('POST', eventPath, attemptedQueryEvent)
+  assert.equal(attemptedQuery.statusCode, 202, attemptedQuery.body)
+  assert.equal(attemptedQuery.json().disposition, 'query_registered')
+  assert.ok(attemptedQuery.json().deliveryId)
+  const oldAttemptId = randomUUID()
+  const oldPermit = await fixture.request('POST',
+    `/bridge/v1/deliveries/${attemptedQuery.json().deliveryId}/consume`, {
+      authorizationVersion: fixture.connection.authorizationVersion,
+      attemptId: oldAttemptId,
+    })
+  assert.equal(oldPermit.statusCode, 200, oldPermit.body)
+
+  const pendingQueryEvent = fixture.event('purged-query-pending', '后续日程')
+  const pendingQuery = await fixture.request('POST', eventPath, pendingQueryEvent)
+  assert.equal(pendingQuery.statusCode, 202, pendingQuery.body)
+  assert.ok(pendingQuery.json().deliveryId)
+
+  const otherWorkspace = access.workspaces.create(owner.userId, randomUUID(), { name: '保留的另一工作区' }).view
+  const otherReceipt = access.messages.submit(owner.userId, otherWorkspace.id, randomUUID(), {
+    text: '另一工作区的原文保留。',
+  })
+  const purge = await fixture.purgeWorkspace(originalWorkspace)
+  assert.equal(purge.state, 'succeeded')
+  assert.equal(purge.result.counts.rawMessages, 1)
+  assert.equal(purge.result.counts.disclosures, 1)
+  assert.equal(purge.result.counts.inFlightDeliveries, 1)
+  assert.equal(fixture.database.prepare('SELECT 1 FROM item_disclosures WHERE item_id = ?').get(reviewed.id), undefined)
+
+  assertProblem(await fixture.request('POST', eventPath, storedEvent), 409, 'SOURCE_CLEARED')
+  assertProblem(await fixture.request('POST', eventPath, attemptedQueryEvent), 409, 'SOURCE_CLEARED')
+  assertProblem(await fixture.request('POST', eventPath, pendingQueryEvent), 409, 'SOURCE_CLEARED')
+
+  assertProblem(await fixture.request('POST',
+    `/bridge/v1/deliveries/${attemptedQuery.json().deliveryId}/consume`, {
+      authorizationVersion: fixture.connection.authorizationVersion,
+      attemptId: randomUUID(),
+    }), 404, 'NOT_FOUND')
+  assertProblem(await fixture.request('PUT',
+    `/bridge/v1/deliveries/${attemptedQuery.json().deliveryId}/attempts/${oldAttemptId}`, {
+      outcome: 'accepted',
+      observedAt: timestamp,
+      providerReceiptRef: 'late-synthetic-receipt',
+    }), 404, 'NOT_FOUND')
+  assertProblem(await fixture.request('POST',
+    `/bridge/v1/deliveries/${pendingQuery.json().deliveryId}/consume`, {
+      authorizationVersion: fixture.connection.authorizationVersion,
+      attemptId: randomUUID(),
+    }), 404, 'NOT_FOUND')
+
+  const removedCounts = fixture.database.prepare(`
+    SELECT
+      (SELECT count(*) FROM raw_messages WHERE workspace_id = ?) AS raw_messages,
+      (SELECT count(*) FROM bridge_events WHERE workspace_id = ?) AS bridge_events,
+      (SELECT count(*) FROM bridge_deliveries d JOIN bridge_events e ON e.id = d.event_id
+        WHERE e.workspace_id = ?) AS bridge_deliveries,
+      (SELECT count(*) FROM bridge_delivery_attempts a JOIN bridge_deliveries d ON d.id = a.delivery_id
+        JOIN bridge_events e ON e.id = d.event_id WHERE e.workspace_id = ?) AS bridge_attempts
+  `).get(originalWorkspace, originalWorkspace, originalWorkspace, originalWorkspace)
+  assert.deepEqual({ ...removedCounts }, {
+    raw_messages: 0,
+    bridge_events: 0,
+    bridge_deliveries: 0,
+    bridge_attempts: 0,
+  })
+
+  const retained = access.messages.get(owner.userId, otherWorkspace.id, otherReceipt.messageId)
+  assert.equal(retained.text, '另一工作区的原文保留。')
 })
 
 test('企微群许可在实际消费时核对当前审批摘要并要求可信 @', async t => {

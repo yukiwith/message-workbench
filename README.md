@@ -270,7 +270,7 @@ SQLite 使用 WAL、外键、`synchronous=FULL` 及 1 秒写入等待。迁移�
 
 ### P5-06 数据状态与 M0 导入
 
-M0 导入接受由 `openWorkbench({ databasePath })` 保存的旧版 SQLite 文件，其中 `raw_messages` 保存原文，`extractions` 保存已有整理结果。先用本机独立数据目录运行 `npm start`，完成 v9 初始化或升级。状态检查和默认预演可在工作台运行时执行。导入获准使用的真实数据时，源库、目标数据目录和系统临时目录均放在已解锁的加密卷。
+M0 导入接受由 `openWorkbench({ databasePath })` 保存的旧版 SQLite 文件，其中 `raw_messages` 保存原文，`extractions` 保存已有整理结果。先用本机独立数据目录运行 `npm start`，完成当前版本初始化或升级。状态检查和默认预演可在工作台运行时执行。导入获准使用的真实数据时，源库、目标数据目录和系统临时目录均放在已解锁的加密卷。
 
 ```powershell
 $env:MESSAGE_WORKBENCH_DATA_DIR = Join-Path $env:LOCALAPPDATA 'MessageWorkbench-Sandbox'
@@ -286,7 +286,7 @@ npm run workbench -- db status
 npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping
 ```
 
-预演输出预计新增数 `insertedCount`、重复数 `duplicateCount` 及跳过清单 `skipped`。重复记录中需要为既有消息补记旧来源键的数量由 `linkedCount` 给出。每个跳过项包括旧记录引用 `m0:<raw_messages.id>` 和原因代码 `MAPPING_MISSING` 或 `SOURCE_CONFLICT`。同键冲突保留目标首条。核对预演结果后再应用。
+预演输出预计新增数 `insertedCount`、重复数 `duplicateCount` 及跳过清单 `skipped`。重复记录中需要为既有消息补记旧来源键的数量由 `linkedCount` 给出。每个跳过项包括旧记录引用 `m0:<raw_messages.id>` 和原因代码 `MAPPING_MISSING`、`SOURCE_CONFLICT` 或 `SOURCE_CLEARED`。同键冲突保留目标首条。命中已清除来源的导入不会恢复相应原文。核对预演结果后再应用。
 
 确认映射和预演结果后，保持同一 `MESSAGE_WORKBENCH_DATA_DIR`，确保工作台已停止，再应用导入。
 
@@ -294,9 +294,17 @@ npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping
 npm run workbench -- db import-m0 --source $m0Source --mapping $m0Mapping --apply
 ```
 
-应用需要新增原文或记录旧来源键时，命令会先在数据目录的 `backups/m0-import-v9-*` 保存目标快照和带 SHA-256 摘要的只读源副本。成功结果通过 `snapshotPath` 和 `sourceSnapshotPath` 返回快照位置。
+应用需要新增原文或记录旧来源键时，命令会先在数据目录的 `backups/m0-import-v<版本>-*` 保存目标快照和带 SHA-256 摘要的只读源副本。成功结果通过 `snapshotPath` 和 `sourceSnapshotPath` 返回快照位置。
 
 导入后，映射成员可在自己的待复核列表核对原文及旧整理草案。来源键和原发送时间保留，旧版缺失的入箱时间以本次导入时间记录。
+
+### P5-07 留存、导出与清除
+
+SQLite v10 启动时检查待清理数据，正常运行期间每小时清理业务与审计的到期记录。原文及其派生记录默认保留 90 天。待办和日程可延至完成或结束后 30 天，最长至收件后 365 天。审计元数据保留 180 天。清除来源的防重放摘要保留 30 天，适用于网页提交、渠道事件与 M0 重导。
+
+从「连接与设置 → 工作区设置」查看留存期限和本人可查看的临期事项。有 `data:manage` 权限的成员复验登录口令后，可导出本人在当前工作区可读取的业务记录。暂存 JSON 在 15 分钟内可供发起者下载。清除还需输入当前工作区全名，结果展示清除数量、审计编号及备份核对状态。 [页面交互](docs/03-交互说明.md#p5-07-临期优先确认版) · [接口与操作结果](docs/04-接口文档.md#5-群披露数据管理与操作状态)
+
+工作库中的清除与审计在同一事务提交。已领取的导出和外部平台的已收消息按各自副本管理。本机受管备份的保留策略为 14 天，旧快照应在核对并重放清除记录后再恢复使用。 [备份与隔离恢复范围](docs/04-技术设计.md#8-本机数据迁移备份和恢复)
 
 ```powershell
 npm test

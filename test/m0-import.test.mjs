@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
+import { createAccessServices } from '../server/access/index.mjs'
 import { fixtureAdapters, fixtureConnections, wecomEvent } from '../server/channels/fixtures.mjs'
 import { createMessageSourceWriter } from '../server/core/messages.mjs'
 import { openWorkbench } from '../server/core/workbench.mjs'
@@ -86,7 +87,7 @@ async function createFixture(t, { extraSenders = [] } = {}) {
   let workspaceId
   try {
     const migratedVersion = await migrateDatabase(database, { backupsDir: backupsDirectory })
-    assert.equal(migratedVersion, 9, '测试目标库须为 v9')
+    assert.equal(migratedVersion, schemaMigrations.at(-1).version, '测试目标库须为当前结构')
     ;({ userId, workspaceId } = initializeInstance(database, {
       username: 'm0-import-admin',
       passwordHash: 'synthetic-test-password-hash',
@@ -129,6 +130,25 @@ async function createFixture(t, { extraSenders = [] } = {}) {
     extraRawIds,
     mapping,
   }
+}
+
+function purgeWorkspace(database, { userId, workspaceId, workspaceName }) {
+  const access = createAccessServices(database)
+  const sessionHash = createHash('sha256').update(randomUUID()).digest('hex')
+  const createdAt = Date.now()
+  database.prepare(`
+    INSERT INTO sessions (token_hash, user_id, created_at, idle_expires_at, absolute_expires_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(sessionHash, userId, createdAt, createdAt + 30 * 60_000, createdAt + 12 * 60 * 60_000)
+  const session = { user: { id: userId }, tokenHash: sessionHash }
+  const confirmation = inWriteTransaction(database, () => access.data.confirm(session, workspaceId, 'data_purge'))
+  const operation = access.data.createOperation(session, workspaceId, 'data_purge', randomUUID(),
+    confirmation.confirmationToken, { scope: 'workspace', confirmName: workspaceName }).view
+  assert.equal(operation.state, 'queued')
+  assert.equal(access.data.processNext(), true)
+  const completed = access.data.getOperation(userId, workspaceId, operation.id)
+  assert.equal(completed.state, 'succeeded')
+  return { access, operation: completed }
 }
 
 function readDatabase(databasePath) {
@@ -301,6 +321,68 @@ test('M0 导入支持预演、缺映射报告、应用快照和重复导入', as
   assert.equal(rerun.sourceSnapshotPath, undefined)
   assert.equal((await readTargetState(fixture)).rawMessages.length, 1)
   assert.deepEqual(await readFile(fixture.sourcePath), sourceBytes)
+})
+
+test('工作区清除后 M0 来源对原映射和改绑目标均阻止预演与应用重建', async t => {
+  const fixture = await createFixture(t)
+  const firstImport = JSON.parse((await runCli(fixture.dataDirectory, importArgs(fixture, true))).stdout)
+  assert.equal(firstImport.insertedCount, 1)
+
+  const database = openSQLite(fixture.databasePath)
+  let remapped
+  try {
+    const { access } = purgeWorkspace(database, {
+      userId: fixture.userId,
+      workspaceId: fixture.workspaceId,
+      workspaceName: 'M0 合成导入工作区',
+    })
+    assert.equal(rowCount(database, 'raw_messages'), 0)
+    assert.equal(rowCount(database, 'messages'), 0)
+
+    remapped = access.workspaces.create(fixture.userId, randomUUID(), { name: '清除后改绑目标' }).view
+    const remappedConnectionId = 'conn-m0-after-clear'
+    database.prepare(`
+      INSERT INTO connections (
+        id, workspace_id, channel, label, status, capabilities_json,
+        created_at, updated_at
+      ) VALUES (?, ?, 'wecom', '清除后改绑目标', 'disabled', '{}', ?, ?)
+    `).run(remappedConnectionId, remapped.id, Date.now(), Date.now())
+    remapped = { ...remapped, connectionId: remappedConnectionId }
+  } finally {
+    database.close()
+  }
+
+  const cleared = {
+    sourceRef: `m0:${fixture.firstRawId}`,
+    code: 'SOURCE_CLEARED',
+  }
+  const originalPreview = JSON.parse((await runCli(fixture.dataDirectory, importArgs(fixture))).stdout)
+  assert.equal(originalPreview.insertedCount, 0)
+  assert.deepEqual(originalPreview.skipped, [cleared])
+
+  const originalApply = JSON.parse((await runCli(fixture.dataDirectory, importArgs(fixture, true))).stdout)
+  assert.equal(originalApply.insertedCount, 0)
+  assert.deepEqual(originalApply.skipped, [cleared])
+
+  const changedMapping = structuredClone(fixture.mapping)
+  changedMapping.mappings[0].workspaceId = remapped.id
+  changedMapping.mappings[0].connectionId = remapped.connectionId
+  await writeFile(fixture.mappingPath, JSON.stringify(changedMapping), 'utf8')
+
+  const remappedPreview = JSON.parse((await runCli(fixture.dataDirectory, importArgs(fixture))).stdout)
+  assert.equal(remappedPreview.insertedCount, 0)
+  assert.deepEqual(remappedPreview.skipped, [cleared])
+
+  const remappedApply = JSON.parse((await runCli(fixture.dataDirectory, importArgs(fixture, true))).stdout)
+  assert.equal(remappedApply.insertedCount, 0)
+  assert.deepEqual(remappedApply.skipped, [cleared])
+
+  const state = await readTargetState(fixture)
+  assert.equal(state.rawMessages.length, 0)
+  assert.equal(state.messages.length, 0)
+  assert.equal(state.sourceRows.length, 0)
+  assert.equal(state.extractions.length, 0)
+  assert.equal(state.candidates.length, 0)
 })
 
 test('已有同来源内容首次导入时只建立来源账本，后续改绑连接按冲突处理', async t => {

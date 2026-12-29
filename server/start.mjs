@@ -1,4 +1,5 @@
 import { once } from 'node:events'
+import { readdirSync } from 'node:fs'
 import { createAccessServices } from './access/index.mjs'
 import { loadBridgeKeys } from './bridge/auth.mjs'
 import { ensureInitialWorkspace } from './local/bootstrap.mjs'
@@ -7,6 +8,14 @@ import { buildLocalWeb, createLocalHttp } from './local/http.mjs'
 import { createLocalWeComCredentialsWriter } from './local/wecom-config.mjs'
 import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
 import { inWriteTransaction, openSQLite } from './storage/sqlite.mjs'
+
+function backupReviewRequired(backupsDir) {
+  try {
+    return readdirSync(backupsDir).length > 0
+  } catch (error) {
+    return error.code !== 'ENOENT'
+  }
+}
 
 async function start() {
   const { port, dataDir } = localConfig()
@@ -22,6 +31,22 @@ async function start() {
   let app
   let probe
   let access
+  const dataTimers = []
+
+  function scheduleDataWork(label, work, interval) {
+    let lastErrorCode
+    dataTimers.push(setInterval(() => {
+      if (signal.aborted) return
+      try {
+        work()
+        lastErrorCode = undefined
+      } catch (error) {
+        const code = error.code ?? error.name
+        if (code !== lastErrorCode) console.error(`${label}暂未完成（${code}）`)
+        lastErrorCode = code
+      }
+    }, interval).unref())
+  }
   try {
     let bridgeKeys
     try {
@@ -52,7 +77,16 @@ async function start() {
     const check = () => initialized.get(version)
     // Verify we can open a business write transaction before reporting ready.
     if (!inWriteTransaction(db, check)) throw new MaintenanceError('无法确认数据库初始化状态。')
-    access = createAccessServices(db, { bridgeKeys, writeWeComCredentials: createLocalWeComCredentialsWriter() })
+    access = createAccessServices(db, {
+      bridgeKeys, writeWeComCredentials: createLocalWeComCredentialsWriter(),
+      hasHistoricalBackups: () => backupReviewRequired(directory.backupsDir),
+    })
+    try {
+      access.data.expireStaging()
+      access.data.sweepRetention()
+    } catch (error) {
+      throw new MaintenanceError('无法完成启动时的数据留存检查。', { cause: error })
+    }
     probe = check
     signal.throwIfAborted()
 
@@ -70,11 +104,15 @@ async function start() {
       throw new StartupError(`无法监听 ${LOOPBACK}:${port}。请检查本机端口设置。`, 3, { cause: error })
     }
     signal.throwIfAborted()
+    scheduleDataWork('工作区导出与清除', access.data.processNext, 1000)
+    scheduleDataWork('暂存导出与确认凭证清理', access.data.expireStaging, 60 * 1000)
+    scheduleDataWork('工作区留存清理', access.data.sweepRetention, 60 * 60 * 1000)
 
     console.log(`本机地址 http://${LOOPBACK}:${port}`)
     console.log(`工作台就绪 · SQLite 结构 v${version} · ${directory.databasePath}`)
     await stopped
   } finally {
+    for (const timer of dataTimers) clearInterval(timer)
     access = undefined
     probe = undefined
     try {

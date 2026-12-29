@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ApiProblem, createRequestKey, itemPath, messagePath, requestJson, workspacePath } from './api.js'
+import { ApiProblem, createRequestKey, errorHasKnownNoWrite, itemPath, messagePath, requestJson, workspacePath } from './api.js'
 import { WorkbenchBoard } from './board.jsx'
 import { CalendarPage } from './calendar.jsx'
 import { ChannelsPage } from './connections.jsx'
@@ -111,11 +111,6 @@ function problemMessage(error) {
   return error?.message || '请求暂时无法完成，请稍后重试。'
 }
 
-function errorHasKnownNoWrite(error) {
-  return error instanceof ApiProblem
-    && (error.status < 500 || ['DB_BUSY', 'DISK_FULL', 'MAINTENANCE'].includes(error.code))
-}
-
 function isValidReceipt(receipt) {
   return Boolean(receipt
     && typeof receipt.messageId === 'string'
@@ -169,7 +164,9 @@ function App() {
   const [actionError, setActionError] = useState('')
   const scopeRef = useRef({ generation: 0, workspaceId: '' })
   const selectedMessageRef = useRef('')
+  const receiptAttemptsRef = useRef(receiptAttempts)
   const extractionAttemptRef = useRef(null)
+  const dataOperationsRef = useRef(new Map())
   const listRequestRef = useRef(0)
   const detailRequestRef = useRef(0)
 
@@ -179,6 +176,7 @@ function App() {
   const canReview = Boolean((session?.user?.id && detail?.ownerUserId === session.user.id) || permissions.includes('items:review'))
   const canProcess = Boolean((session?.user?.id && detail?.ownerUserId === session.user.id) || permissions.includes('items:process'))
   const activeReceipt = receiptAttempts.find(attempt => attempt.key === activeReceiptId) || null
+  receiptAttemptsRef.current = receiptAttempts
   const currentCursor = cursorStack[pageIndex] || null
 
   const chooseMessage = useCallback(messageId => {
@@ -245,6 +243,7 @@ function App() {
     try { preferred = window.localStorage.getItem(WORKSPACE_PREFERENCE) || '' } catch { preferred = '' }
     const selected = available.find(item => item.id === preferred)?.id || available[0]?.id || ''
     scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: selected }
+    dataOperationsRef.current = new Map()
     setSession(currentSession)
     setWorkspaces(available)
     setWorkspaceId(selected)
@@ -299,6 +298,7 @@ function App() {
     const currentSession = session
     const finishLogout = () => {
       scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: '' }
+      dataOperationsRef.current = new Map()
       clearWorkspaceData()
       writeWorkbenchRoute('board', '', true)
       setSession(null)
@@ -459,6 +459,20 @@ function App() {
     setDetailError('')
     if (sameMessage) setDetailReload(value => value + 1)
   }, [chooseMessage])
+
+  const refreshAfterPurge = useCallback((id, clearedAt) => {
+    if (scopeRef.current.workspaceId !== id) return
+    const cutoff = Date.parse(clearedAt)
+    const clearedReceipt = attempt => attempt.status === 'received' && Date.parse(attempt.receipt.receivedAt) <= cutoff
+    const clearedKeys = new Set(receiptAttemptsRef.current.filter(clearedReceipt).map(attempt => attempt.key))
+    resetQueuePosition()
+    setOverview(null)
+    setCalendarDay('')
+    setReceiptAttempts(current => current.filter(attempt => !clearedReceipt(attempt)))
+    setActiveReceiptId(current => clearedKeys.has(current) ? '' : current)
+    setMessageDraft(current => clearedKeys.has(current.key) ? emptyMessageDraft() : current)
+    refreshMessageLists()
+  }, [resetQueuePosition, refreshMessageLists])
 
   const changeFilters = useCallback(patch => {
     setFilters(previous => ({ ...previous, ...patch }))
@@ -1079,7 +1093,10 @@ function App() {
       groupConnectionId={groupConnectionId} onSelectGroupConnection={id => selectSection('channels', { groupConnectionId: id })}
       describeError={problemMessage} onOpenDemo={openPrototypeDemo} onGoInbox={() => selectSection('inbox')} />
   } else if (section === 'workspace') {
-    content = <WorkspaceSettingsPage key={workspaceId} {...settings} />
+    content = <WorkspaceSettingsPage key={`${session?.user?.id}:${workspaceId}`} workspace={workspace}
+      userId={session?.user?.id} csrfToken={session?.csrfToken}
+      operationCache={dataOperationsRef.current} onSaveWorkspace={saveWorkspace}
+      onPurgeSucceeded={refreshAfterPurge} describeError={problemMessage} />
   } else {
     content = <>
       <PageHeading section={section} timeZone={timeZone} />

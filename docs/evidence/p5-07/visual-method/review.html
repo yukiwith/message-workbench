@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>视觉设计对照</title>
+  <link rel="stylesheet" href="review.css">
+</head>
+<body data-case-images>
+<main>
+  <section id="compare-mode" aria-labelledby="compare-title">
+    <header>
+      <h1 id="compare-title">视觉设计对照</h1>
+      <p>使用同一视口、数据与页面状态，比对主次和阅读顺序。</p>
+    </header>
+    <div class="bar">
+      <label for="picture-filter">观察方式
+        <select id="picture-filter"><option value="color">原色</option><option value="gray">灰度</option><option value="blur">灰度与模糊</option></select>
+      </label>
+    </div>
+    <div class="comparison" id="comparison" data-filter="color">
+      <figure><figcaption>方案 A</figcaption><div class="picture"><img id="image-a" alt="方案 A 截图" hidden><p id="empty-a">上传方案 A 截图</p></div></figure>
+      <figure><figcaption>方案 B</figcaption><div class="picture"><img id="image-b" alt="方案 B 截图" hidden><p id="empty-b">上传方案 B 截图</p></div></figure>
+    </div>
+    <div class="uploads">
+      <label for="upload-a">替换方案 A <input id="upload-a" type="file" accept="image/*"></label>
+      <label for="upload-b">替换方案 B <input id="upload-b" type="file" accept="image/*"></label>
+    </div>
+    <button class="study-link" id="open-trial" type="button">进入 5 秒试读</button>
+    <p class="description">邀请首次看页面的人时，直接打开<a href="?mode=first-look">试读入口</a>。</p>
+  </section>
+
+  <section id="trial-mode" aria-labelledby="trial-title" hidden>
+    <header><h1 id="trial-title">5 秒试读</h1><p>开始后会显示一张截图。截图收起后，请凭记忆回答。</p></header>
+    <div class="bar">
+      <label for="trial-variant">截图 <select id="trial-variant"><option value="b">方案 B</option><option value="a">方案 A</option></select></label>
+      <button class="primary" id="start-trial" type="button">开始</button>
+      <button id="back-to-compare" type="button">回到对照</button>
+    </div>
+    <p id="trial-status" role="status"></p>
+    <div class="picture" id="trial-frame" hidden><img id="trial-image" alt="用于试读的页面截图" hidden></div>
+    <section id="trial-questions" tabindex="-1" aria-labelledby="trial-questions-title" hidden>
+      <h2 id="trial-questions-title">你记住了什么？</h2>
+      <ol>
+        <li>这个页面是做什么的？属于哪个工作区或对象？</li>
+        <li>你先注意到什么状态或动作？</li>
+        <li>如果现在要处理它，你会点哪里？</li>
+      </ol>
+      <label for="trial-notes">记录观察<textarea id="trial-notes" rows="4"></textarea></label>
+    </section>
+  </section>
+</main>
+<script src="review.js"></script>
+</body>
+</html>

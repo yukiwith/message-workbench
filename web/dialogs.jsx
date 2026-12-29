@@ -26,7 +26,7 @@ const kindLabels = {
   schedule: '日程',
 }
 
-function useNativeDialog(open, onCancel, contentKey) {
+export function useNativeDialog(open, onCancel, contentKey) {
   const dialogRef = useRef(null)
 
   useEffect(() => {

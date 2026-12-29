@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>工作区设置 · 消息工作台</title>
+  <link rel="stylesheet" href="../../prototype.css">
+  <link rel="stylesheet" href="../../workspace.css">
+  <link rel="stylesheet" href="../../visual.css">
+  <link rel="stylesheet" href="../../visual-settings.css">
+  <link rel="stylesheet" href="../p5-07.css">
+  <link rel="stylesheet" href="settings-study.css">
+  <script src="../p5-07.js" defer></script>
+</head>
+<body class="draft-flow settings-study" data-settings-design="visual-study">
+  <a class="skip-link" href="#page-content">跳到主要内容</a>
+  <header class="topbar">
+    <button class="button icon-only menu-toggle" id="menu-toggle" type="button"
+      aria-label="打开导航" aria-expanded="false" aria-controls="sidebar">
+      <i class="ico ico-menu" aria-hidden="true"></i>
+    </button>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <span class="brand-name">消息工作台</span>
+    </div>
+    <label class="workgroup-control" for="workspace-picker">
+      <span class="sr-only">当前工作区</span>
+      <select class="workgroup-picker" id="workspace-picker">
+        <option value="release">发布工作区</option>
+        <option value="personal">个人工作区</option>
+      </select>
+    </label>
+    <div class="study-identity" id="current-identity" role="group" aria-label="当前登录身份">
+      <span class="study-avatar" id="current-identity-avatar" aria-hidden="true">林</span>
+      <span class="study-identity-text"><strong id="current-identity-name">林宁</strong><span id="current-identity-role">管理员</span></span>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="工作台导航">
+        <div class="nav-group" role="group" aria-label="消息与事项">
+          <p class="nav-caption" aria-hidden="true">消息与事项</p>
+          <a class="nav-item" href="../../企微管理员流程/index.html#board"><i class="ico ico-board" aria-hidden="true"></i><span>事项看板</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#inbox"><i class="ico ico-inbox" aria-hidden="true"></i><span>收件箱</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#review"><i class="ico ico-review" aria-hidden="true"></i><span>待复核</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#todos"><i class="ico ico-check" aria-hidden="true"></i><span>待办</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#notices"><i class="ico ico-bell" aria-hidden="true"></i><span>通知</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#calendar"><i class="ico ico-calendar" aria-hidden="true"></i><span>日历</span></a>
+        </div>
+        <div class="nav-group" role="group" aria-label="连接与设置">
+          <p class="nav-caption" aria-hidden="true">连接与设置</p>
+          <a class="nav-item" href="../../企微管理员流程/index.html#setup"><i class="ico ico-web" aria-hidden="true"></i><span>本地配置</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#channels"><i class="ico ico-link" aria-hidden="true"></i><span>渠道连接</span></a>
+          <a class="nav-item" href="../../企微管理员流程/index.html#simulator"><i class="ico ico-chat" aria-hidden="true"></i><span>会话查询</span></a>
+          <a class="nav-item" href="#page-content" aria-current="page"><i class="ico ico-gear" aria-hidden="true"></i><span>工作区设置</span></a>
+        </div>
+      </nav>
+      <div class="sidebar-foot"><span>消息工作台原型 <small>合成数据</small></span></div>
+    </aside>
+    <button class="mobile-scrim" id="mobile-scrim" type="button" aria-label="关闭导航" hidden></button>
+
+    <main class="main-shell study-main" id="page-content" tabindex="-1" aria-labelledby="page-title">
+      <header class="study-heading">
+        <h1 id="page-title">工作区设置</h1>
+        <p><strong id="workspace-data-name">发布工作区</strong><span aria-hidden="true"> / </span> 数据管理与显示设置</p>
+      </header>
+
+      <section class="study-section" id="data-section" aria-labelledby="data-title">
+        <h2 id="data-title">工作区数据</h2>
+        <div id="retention-group">
+          <details class="study-upcoming" id="upcoming-disclosure" data-attention="active">
+            <summary class="study-upcoming-summary">
+              <i class="ico ico-clock" aria-hidden="true"></i>
+              <span class="study-upcoming-copy">
+                <strong id="upcoming-summary">临期事项</strong>
+                <span id="upcoming-caption">未来 14 天</span>
+              </span>
+              <span class="study-upcoming-action"><span>查看事项</span><i class="ico ico-right" aria-hidden="true"></i></span>
+            </summary>
+            <div id="upcoming-items" class="study-upcoming-list" aria-live="polite"></div>
+          </details>
+
+          <div class="study-setting-row" id="retention-default">
+            <div class="study-setting-label"><h3>默认留存</h3><p>从收到原文起计算，涵盖相关事项。</p></div>
+            <strong class="study-value numbers">90 天</strong>
+          </div>
+          <details class="study-rules" id="full-retention">
+            <summary>留存规则<i class="ico ico-right" aria-hidden="true"></i></summary>
+            <dl>
+              <div><dt>待办和日程</dt><dd>完成或结束后再保留 30 天，最长保留至收件后 365 天。</dd></div>
+              <div><dt>审计</dt><dd>180 天</dd></div>
+              <div><dt>备份保留策略</dt><dd>14 天</dd></div>
+              <div><dt>已清除的来源</dt><dd>30 天内阻止同一来源再次入箱。</dd></div>
+            </dl>
+          </details>
+        </div>
+
+        <div class="study-setting-row study-setting-divider">
+          <div class="study-setting-label"><h3>导出记录</h3><p>将你可查看的原文、事项和历史保存为 JSON。</p></div>
+          <div id="export-actions" class="study-actions"></div>
+          <p id="management-access" class="study-status" aria-live="polite"></p>
+          <div id="export-status" class="study-status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="study-section" id="display-section" aria-labelledby="display-title">
+        <h2 id="display-title">显示设置</h2>
+        <form class="study-setting-row" id="timezone-form">
+          <div class="study-setting-label">
+            <h3><label for="timezone-select">工作区时区</label></h3>
+            <p id="timezone-description">影响原文时间、事项日期和日历显示。</p>
+          </div>
+          <select class="input" id="timezone-select" name="timeZone" aria-describedby="timezone-description" autocomplete="off">
+            <option value="Asia/Shanghai">北京时间 · Asia/Shanghai</option>
+            <option value="Asia/Tokyo">东京 · Asia/Tokyo</option>
+            <option value="America/Los_Angeles">洛杉矶 · America/Los_Angeles</option>
+          </select>
+          <div class="study-timezone-edit" id="timezone-edit-actions" hidden>
+            <p id="timezone-preview-row" hidden>时间预览 <time id="timezone-preview" class="numbers"></time></p>
+            <div class="study-actions">
+              <button class="button secondary" id="timezone-cancel" type="button">取消</button>
+              <button class="button primary" id="timezone-save" type="submit">保存时区</button>
+            </div>
+          </div>
+          <p id="timezone-status" class="study-status" role="status"></p>
+        </form>
+      </section>
+
+      <section class="study-section study-danger" id="danger-section" aria-labelledby="danger-title">
+        <h2 id="danger-title">危险操作</h2>
+        <div class="study-setting-row">
+          <div class="study-setting-label"><h3>清除工作区数据</h3><p>删除本工作区的业务记录。成员和连接设置会保留。</p></div>
+          <div id="purge-actions" class="study-actions"></div>
+          <div id="purge-status" class="study-status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <footer class="study-footer" aria-label="原型辅助入口">
+        <a href="../../企微管理员流程/index.html#workspace">打开完整离线原型</a>
+        <details id="demo-tools">
+          <summary>演示设置</summary>
+          <div class="study-demo-controls">
+            <div class="study-layout-links" role="group" aria-label="查看布局方案">
+              <a href="?layout=rows">常规设置行</a>
+              <a href="?layout=attention">临期优先</a>
+            </div>
+            <div class="workspace-role-options" id="role-options" role="group" aria-label="选择演示身份"></div>
+            <label class="study-demo-option" for="simulate-zone-error">
+              <input id="simulate-zone-error" type="checkbox">模拟下次时区保存失败
+            </label>
+          </div>
+        </details>
+      </footer>
+    </main>
+  </div>
+
+  <dialog class="dialog p507-dialog" id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span class="toast-message" id="toast-message"></span>
+    <button class="toast-close" id="toast-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+  <noscript><p class="noscript">请启用 JavaScript 体验工作区设置。</p></noscript>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createMessageSourceWriter } from '../core/messages.mjs'
+import { createClearedSources } from './cleared-sources.mjs'
 import { openDataDirectory, StartupError } from '../local/directory.mjs'
 import { instanceNeedsSetup } from './initialize.mjs'
 import { assertIntegrity, copyDatabaseSnapshot, inspectMigrations, MaintenanceError, sha256File } from './migrate.mjs'
@@ -124,7 +125,7 @@ function compareSource(row, target, existing) {
     && existing.original_text === row.original_text
 }
 
-function scanImport(db, readRows, mappings, writer) {
+function scanImport(db, readRows, mappings, writer, clearedSources, timestamp) {
   const targets = checkTargetMappings(db, mappings)
   const currentSource = `
     SELECT r.workspace_id, r.connection_id, r.channel_id, r.conversation_id, r.external_message_id,
@@ -153,6 +154,11 @@ function scanImport(db, readRows, mappings, writer) {
     }
     const legacyKey = [workspace_id, channel_id, connection_id, conversation_id, external_message_id]
     const targetKey = [target.workspaceId, channel_id, target.connectionId, conversation_id, external_message_id]
+    if (clearedSources.has('m0', legacyKey, timestamp)
+        || clearedSources.has('message', targetKey, timestamp)) {
+      result.skipped.push({ sourceRef, code: 'SOURCE_CLEARED' })
+      continue
+    }
     const previewKey = JSON.stringify(targetKey)
     const linked = findByLegacy.get(...legacyKey)
     const existing = linked ?? findByTarget.get(...targetKey) ?? previewed.get(previewKey)
@@ -248,13 +254,15 @@ export async function importM0(dataDir, { sourcePath, mappingPath, apply = false
     signal?.throwIfAborted()
     copyDb = openReadOnly(copyPath)
     const readRows = readM0Rows(copyDb)
+    const timestamp = Date.now()
+    const clearedSources = createClearedSources(db)
     const sourceSha256 = await sha256File(copyPath)
     signal?.throwIfAborted()
 
     db.exec('BEGIN')
     let preview
     try {
-      preview = scanImport(db, readRows, input.mappings)
+      preview = scanImport(db, readRows, input.mappings, null, clearedSources, timestamp)
     } finally {
       db.exec('ROLLBACK')
     }
@@ -264,7 +272,8 @@ export async function importM0(dataDir, { sourcePath, mappingPath, apply = false
     snapshots = await archiveImport(db, directory.backupsDir, schemaVersion, copyPath, sourceSha256)
     signal?.throwIfAborted()
     const imported = inWriteTransaction(db, () => {
-      const written = scanImport(db, readRows, input.mappings, createImportWriter(db, Date.now()))
+      const written = scanImport(db, readRows, input.mappings,
+        createImportWriter(db, timestamp), clearedSources, timestamp)
       assertIntegrity(db)
       return written
     })

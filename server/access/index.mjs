@@ -6,13 +6,16 @@ import { createConversationQueryService } from '../core/conversation-queries.mjs
 import { createDisclosureService } from '../core/disclosures.mjs'
 import { createChannelIncidentService } from './channel-incidents.mjs'
 import { createConnectionService } from './connections.mjs'
+import { createDataManagement } from './data-management.mjs'
 import { createWecomBindingService } from './wecom-bindings.mjs'
 import { createConversationService } from './conversations.mjs'
 import { createSessionService } from './sessions.mjs'
 import { createAccessStore } from './store.mjs'
 import { createWorkspaceService } from './workspaces.mjs'
 
-export function createAccessServices(db, { now = Date.now, bridgeKeys = new Map(), writeWeComCredentials } = {}) {
+export function createAccessServices(db, {
+  now = Date.now, bridgeKeys = new Map(), writeWeComCredentials, hasHistoricalBackups,
+} = {}) {
   const store = createAccessStore(db, now)
   const workspaces = createWorkspaceService(db, { ...store, now })
   const dependencies = { ...store, requireMember: workspaces.requireMember, now }
@@ -36,16 +39,18 @@ export function createAccessServices(db, { now = Date.now, bridgeKeys = new Map(
   })
   const conversationQueries = createConversationQueryService(db, { conversations, now })
   const channelIncidents = createChannelIncidentService(db, dependencies)
+  const disclosures = createDisclosureService(db, { ...dependencies, items, messages, conversations })
   return {
-    sessions: createSessionService(db),
+    sessions: createSessionService(db, { now }),
     workspaces,
+    data: createDataManagement(db, { ...dependencies, messages, disclosures, hasHistoricalBackups }),
     connections,
     wecomBindings,
     conversations,
     conversationQueries,
     messages,
     items,
-    disclosures: createDisclosureService(db, { ...dependencies, items, messages, conversations }),
+    disclosures,
     channelIncidents,
     bridge: createBridgeService(db, { connections, channelIncidents, messages, conversationQueries,
       wecomBindings, resolveBridgeConnectionIds, bridgeDigest: store.bridgeDigest, keys: bridgeKeys, now }),

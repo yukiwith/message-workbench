@@ -46,6 +46,10 @@ export function createAccessStore(db, now = Date.now) {
   }
 
   return {
+    expireRequests(timestamp) {
+      clearExpired.run(timestamp)
+    },
+
     bridgeDigest(purpose, values) {
       return sign(JSON.stringify(['bridge/v1', purpose, ...values]))
     },
@@ -89,7 +93,7 @@ export function createAccessStore(db, now = Date.now) {
     },
 
     recordAudit({ workspaceId = null, actorUserId = null, action, subjectId, details = {} }) {
-      audit.run(workspaceId, actorUserId, action, subjectId, JSON.stringify(details), now())
+      return audit.run(workspaceId, actorUserId, action, subjectId, JSON.stringify(details), now()).lastInsertRowid
     },
   }
 }
