@@ -1,0 +1,49 @@
+name: CI/CD
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build, test, and package for Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      PACKAGE_FILE: message-workbench-windows-x64-${{ github.sha }}-${{ github.run_attempt }}.zip
+
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the web app
+        run: npm run build
+
+      - name: Run regression tests
+        run: npm test
+
+      - name: Package the Windows app
+        shell: pwsh
+        run: |
+          $packagePath = Join-Path $env:RUNNER_TEMP $env:PACKAGE_FILE
+          tar.exe -a -cf $packagePath README.md package.json package-lock.json index.html vite.config.js server shared web scripts dist node_modules
+
+      - name: Upload the delivery package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/${{ env.PACKAGE_FILE }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

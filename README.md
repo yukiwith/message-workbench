@@ -4,6 +4,12 @@
 
 [产品开发全流程总文档](docs/产品开发全流程总文档.md)记录产品范围、技术决策和验收口径。[P5 实施任务与排期](docs/04-任务清单与排期.md)记录各工作包进度。
 
+## 自动构建与交付
+
+每次推送到包含流水线的分支时，[GitHub Actions](https://github.com/yukiwith/message-workbench/actions/workflows/ci-cd.yml) 在 Windows 上用 Node.js 24 安装锁定依赖、构建网页并运行回归测试。测试通过后，可从对应运行记录的 Artifacts 下载带提交 SHA 的 Windows x64 ZIP，产物保留 14 天。
+
+ZIP 内含工作台和已安装的依赖。解压到新目录，在安装了 Node.js 24 x64 的 Windows PowerShell 中运行 `npm start`。需要本机 Chrome 的页面验收可按下方「数据库和本机回归」一节执行。
+
 ## Windows 本机启动
 
 在安装 Node.js 24 的 Windows PowerShell 中进入项目根目录，执行以下命令。
