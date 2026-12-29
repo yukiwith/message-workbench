@@ -1,15 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { formatDateTime } from './time.js'
+import { formatDateTime, workspaceTimeZones as timeZones } from './time.js'
 import { ConnectionOverview } from './connections.jsx'
 import { Icon } from './workbench.jsx'
 import { hasPendingDataOperation, useWorkspaceData } from './workspace-data.js'
 import { WorkspaceDataDialog } from './workspace-data-dialog.jsx'
 
-const timeZones = [
-  ['Asia/Shanghai', '中国标准时间'],
-  ['Asia/Tokyo', '日本标准时间'],
-  ['UTC', '协调世界时'],
-]
 const timeZoneLabels = new Map(timeZones)
 
 function optionsForTimeZone(value) {
@@ -136,7 +131,7 @@ function accountName(user) {
   return user?.displayName || user?.username || '当前登录账户'
 }
 
-export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSection, onOpenDemo, describeError }) {
+export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSection, describeError }) {
   const [draft, setDraft] = useWorkspaceDraft(workspace)
   const { saving, feedback, setFeedback, save } = useWorkspaceSave(workspace, onSaveWorkspace, describeError)
   if (!workspace) return <p className="banner" data-tone="warning" role="status">当前没有可配置的工作区。</p>
@@ -166,7 +161,7 @@ export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSecti
     <div className="local-setup">
       <header className="page-heading">
         <div>
-          <h1>本地配置</h1>
+          <h2 className="interface-section-title">本地配置</h2>
           <p>设置当前工作区名称和显示时区，整理方式与连接状态在下方查看。</p>
         </div>
       </header>
@@ -211,10 +206,6 @@ export function LocalSetupPage({ workspace, user, onSaveWorkspace, onSelectSecti
               <div className="setup-option" aria-current="true">
                 <span className="workspace-role-avatar" aria-hidden="true"><Icon name="review" /></span>
                 <span className="setup-option-copy"><strong>人工复核 <StatusChip tone="green">当前方式</StatusChip></strong><span>消息会先保存为原文，再由有权限的成员确认类别和字段。</span></span>
-              </div>
-              <div className="setup-ai-note">
-                <span><strong>离线模型预设与样例</strong><br />仅供原型演示，不会连接线上模型或读取真实工作区数据。</span>
-                <button className="button secondary" type="button" onClick={() => onOpenDemo?.('setup')}>打开整理演示</button>
               </div>
             </div>
           </section>
@@ -396,7 +387,7 @@ export function WorkspaceSettingsPage({ workspace, userId, csrfToken, operationC
   return (
     <>
       <header className="study-heading">
-        <h1 id="page-title">工作区设置</h1>
+        <h2 id="workspace-settings-title" className="interface-section-title">工作区设置</h2>
         <p><strong id="workspace-data-name">{workspace.name}</strong><span aria-hidden="true"> / </span> 数据管理与显示设置</p>
       </header>
       <section className="study-section" id="data-section" aria-labelledby="data-title">
@@ -449,9 +440,6 @@ export function WorkspaceSettingsPage({ workspace, userId, csrfToken, operationC
         </div>
       </section>}
 
-      <footer className="study-footer">
-        <a href="/prototype/index.html#workspace" target="_blank" rel="noopener noreferrer">打开完整离线原型</a>
-      </footer>
       <WorkspaceDataDialog {...data.dialog} />
     </>
   )

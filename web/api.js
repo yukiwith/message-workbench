@@ -73,6 +73,39 @@ export async function requestJson(path, {
   return { data: payload, status: response.status, retryAfter: Number(response.headers.get('Retry-After')) || undefined }
 }
 
+export async function requestBackupImport(path, file, { csrfToken, signal } = {}) {
+  if (!file || typeof file.arrayBuffer !== 'function') throw new TypeError('请选择有效的备份文件。')
+  const headers = {
+    Accept: 'application/json',
+    'Content-Type': 'application/vnd.message-workbench.backup',
+  }
+  if (csrfToken) headers['X-Workbench-CSRF'] = csrfToken
+  const deadline = AbortSignal.timeout(120_000)
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
+  let response
+  let content
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: file,
+      signal: requestSignal,
+    })
+    content = await response.text()
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw transportError(deadline.aborted ? '备份文件上传超时。' : '没有收到完整的备份导入结果。', error)
+  }
+  const payload = parseJson(content)
+  if (!response.ok) throw new ApiProblem(response.status, payload)
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw transportError('本机工作台没有返回可确认的导入结果。')
+  }
+  return { data: payload, status: response.status, retryAfter: Number(response.headers.get('Retry-After')) || undefined }
+}
+
 export async function requestJsonAttachment(path, { signal } = {}) {
   const { response, content } = await readResponse(path, {
     headers: { Accept: 'application/json' }, signal,

@@ -1,9 +1,22 @@
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 
 export function openSQLite(path) {
   const db = new DatabaseSync(path)
   try {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 1000; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;')
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+export function openReadOnlySQLite(path, { immutable = false } = {}) {
+  const location = immutable ? `${pathToFileURL(path).href}?mode=ro&immutable=1` : path
+  const db = new DatabaseSync(location, { readOnly: true })
+  try {
+    db.exec('PRAGMA busy_timeout = 1000; PRAGMA trusted_schema = OFF;')
     return db
   } catch (error) {
     db.close()

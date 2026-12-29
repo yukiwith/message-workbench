@@ -5,8 +5,11 @@ import { loadBridgeKeys } from './bridge/auth.mjs'
 import { ensureInitialWorkspace } from './local/bootstrap.mjs'
 import { localConfig, LOOPBACK, openDataDirectory, StartupError } from './local/directory.mjs'
 import { buildLocalWeb, createLocalHttp } from './local/http.mjs'
+import { createSystemInterface } from './local/system-interface.mjs'
 import { createLocalWeComCredentialsWriter } from './local/wecom-config.mjs'
+import { sweepManagedBackups } from './storage/managed-backups.mjs'
 import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
+import { assertOperationalDatabase } from './storage/restore-isolation.mjs'
 import { inWriteTransaction, openSQLite } from './storage/sqlite.mjs'
 
 function backupReviewRequired(backupsDir) {
@@ -66,6 +69,7 @@ async function start() {
     } catch (error) {
       throw new StartupError('无法打开 SQLite 数据库。请检查数据目录写权限和磁盘空间。', 3, { cause: error })
     }
+    assertOperationalDatabase(db)
     const version = await migrateDatabase(db, directory)
     signal.throwIfAborted()
     ensureInitialWorkspace(db)
@@ -87,6 +91,12 @@ async function start() {
     } catch (error) {
       throw new MaintenanceError('无法完成启动时的数据留存检查。', { cause: error })
     }
+    const sweepBackups = () => sweepManagedBackups(directory.backupsDir)
+    try {
+      sweepBackups()
+    } catch (error) {
+      console.error(`本机备份留存清理暂未完成（${error.code ?? error.name}）`)
+    }
     probe = check
     signal.throwIfAborted()
 
@@ -95,6 +105,7 @@ async function start() {
       databaseReady: () => !signal.aborted && Boolean(probe?.()),
       getAccess: () => signal.aborted ? undefined : access,
     })
+    createSystemInterface({ db, directory }).register(app, () => signal.aborted ? undefined : access)
     try {
       await app.listen({ host: LOOPBACK, port })
     } catch (error) {
@@ -107,6 +118,7 @@ async function start() {
     scheduleDataWork('工作区导出与清除', access.data.processNext, 1000)
     scheduleDataWork('暂存导出与确认凭证清理', access.data.expireStaging, 60 * 1000)
     scheduleDataWork('工作区留存清理', access.data.sweepRetention, 60 * 60 * 1000)
+    scheduleDataWork('本机备份留存清理', sweepBackups, 60 * 60 * 1000)
 
     console.log(`本机地址 http://${LOOPBACK}:${port}`)
     console.log(`工作台就绪 · SQLite 结构 v${version} · ${directory.databasePath}`)

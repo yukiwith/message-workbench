@@ -4,25 +4,38 @@ import { ApiProblem, createRequestKey, errorHasKnownNoWrite, itemPath, messagePa
 import { WorkbenchBoard } from './board.jsx'
 import { CalendarPage } from './calendar.jsx'
 import { ChannelsPage } from './connections.jsx'
-import { openPrototypeDemo } from './demo.js'
 import { MessageComposer, ReviewDialog } from './dialogs.jsx'
 import { MessageInspector } from './inspector.jsx'
 import { LocalSetupPage, WorkspaceSettingsPage } from './local-settings.jsx'
 import { LoginPage } from './login.jsx'
+import { RecoveryWorkbench } from './recovery-view.jsx'
+import { ConversationQueryPage, SystemSettingsPage } from './system-panels.jsx'
 import { dateTimeLocalToIso, formatDateTimeLocal } from './time.js'
 import {
-  InboxStats, MessageQueue, PageHeading, QueueEmpty, WorkbenchFrame,
+  GroupedSettings, InboxStats, MessageQueue, PageHeading, QueueEmpty, WorkbenchFrame,
   queueSections, settingsSections, workbenchSections,
 } from './workbench.jsx'
 import './prototype.css'
 import './styles.css'
+import './system-interface.css'
 
 const WORKSPACE_PREFERENCE = 'message-workbench.workspace'
 const PAGE_SIZE = 20
 const emptyFilters = { q: '', source: '', state: '' }
+const settingsRoutes = {
+  setup: 'config/local', channels: 'config/channels', query: 'config/query',
+  workspace: 'settings/workspace', system: 'settings/system',
+}
+const settingsSectionsByPath = new Map(Object.entries(settingsRoutes).map(([section, path]) => [path, section]))
 
 function currentWorkbenchRoute() {
-  const [candidate, detail, groupId] = window.location.hash.slice(1).split('/')
+  const [first, second, third, fourth] = window.location.hash.slice(1).split('/')
+  const grouped = first === 'config' || first === 'settings'
+  const candidate = grouped
+    ? settingsSectionsByPath.get(first + '/' + second) || (first === 'config' ? 'setup' : 'workspace')
+    : first
+  const detail = grouped ? third : second
+  const groupId = grouped ? fourth : third
   const section = workbenchSections.has(candidate) ? candidate : 'board'
   const route = { section, messageId: '', groupConnectionId: '' }
   try {
@@ -37,7 +50,7 @@ function currentWorkbenchRoute() {
 
 function writeWorkbenchRoute(section, detailId = '', replace = false) {
   const detailPath = section === 'channels' ? '/groups/' : '/'
-  const hash = `#${section}${detailId ? detailPath + encodeURIComponent(detailId) : ''}`
+  const hash = '#' + (settingsRoutes[section] || section) + (detailId ? detailPath + encodeURIComponent(detailId) : '')
   if (window.location.hash !== hash) {
     window.history[replace ? 'replaceState' : 'pushState'](null, '', hash)
   }
@@ -121,13 +134,16 @@ function isValidReceipt(receipt) {
     && typeof receipt.duplicate === 'boolean')
 }
 
-function App() {
+function App({ returningFromRecovery }) {
   const [authStatus, setAuthStatus] = useState('checking')
   const [session, setSession] = useState(null)
   const [workspaces, setWorkspaces] = useState([])
   const [workspaceId, setWorkspaceId] = useState('')
   const [authError, setAuthError] = useState('')
   const [authReload, setAuthReload] = useState(0)
+  const [system, setSystem] = useState(null)
+  const [systemError, setSystemError] = useState('')
+  const [systemReload, setSystemReload] = useState(0)
   const [section, setSection] = useState('board')
   const [groupConnectionId, setGroupConnectionId] = useState('')
   const [calendarDay, setCalendarDay] = useState('')
@@ -294,6 +310,25 @@ function App() {
     }
   }, [activateSession])
 
+  useEffect(() => {
+    setSystemError('')
+    if (authStatus !== 'signedIn') {
+      setSystem(null)
+      return undefined
+    }
+    const controller = new AbortController()
+    requestJson('/api/v1/system/settings', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setSystem(data)
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setSystemError(problemMessage(error))
+      })
+    return () => controller.abort()
+  }, [authStatus, session?.user?.id, systemReload])
+
+  const reloadSystem = () => setSystemReload(value => value + 1)
+
   const logout = useCallback(async () => {
     const currentSession = session
     const finishLogout = () => {
@@ -316,15 +351,21 @@ function App() {
     }
   }, [clearWorkspaceData, session])
 
-  const switchWorkspace = event => {
-    const nextId = event.target.value
+  function switchWorkspace(nextId, nextSection = section === 'board' || settingsSections.has(section) ? section : 'inbox') {
     if (!nextId || nextId === workspaceId) return
     scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: nextId }
     setWorkspaceId(nextId)
     try { window.localStorage.setItem(WORKSPACE_PREFERENCE, nextId) } catch { /* UI preference is optional */ }
-    const nextSection = section === 'board' || settingsSections.has(section) ? section : 'inbox'
     clearWorkspaceData(nextSection)
     writeWorkbenchRoute(nextSection, '', true)
+  }
+
+  async function createWorkspace(body, idempotencyKey) {
+    const { data } = await requestJson('/api/v1/workspaces', {
+      method: 'POST', body, idempotencyKey, csrfToken: session?.csrfToken,
+    })
+    setWorkspaces(previous => [...previous.filter(space => space.id !== data.id), data])
+    switchWorkspace(data.id, 'board')
   }
 
   useEffect(() => {
@@ -1073,10 +1114,14 @@ function App() {
     onToggleReading={() => performItemAction('reading', currentDetail?.item)}
     actionBusy={actionBusy || reviewBusy} actionError={actionError} />
   const settings = { workspace, user: session?.user, onSaveWorkspace: saveWorkspace,
-    onSelectSection: selectSection, onOpenDemo: openPrototypeDemo, describeError: problemMessage }
+    onSelectSection: selectSection, describeError: problemMessage }
   let content
-  if (!workspace) {
-    content = <div className="panel"><QueueEmpty title="尚无可访问的工作区" text="请联系工作区管理员授予成员权限，然后重新登录。">
+  if (section === 'system') {
+    content = <SystemSettingsPage system={system} systemError={systemError} csrfToken={session?.csrfToken}
+      reloadSystem={reloadSystem} describeError={problemMessage} />
+  } else if (!workspace) {
+    content = <div className="panel"><QueueEmpty title="尚无可访问的工作区" text={system?.canCreateWorkspaces
+      ? '可从顶栏工作区菜单新建工作区。' : '请联系工作区管理员授予成员权限。'}>
       <button className="button quiet" type="button" onClick={logout}>退出</button>
     </QueueEmpty></div>
   } else if (section === 'board') {
@@ -1091,7 +1136,9 @@ function App() {
   } else if (section === 'channels') {
     content = <ChannelsPage key={workspaceId} workspace={workspace} user={session?.user} csrfToken={session?.csrfToken}
       groupConnectionId={groupConnectionId} onSelectGroupConnection={id => selectSection('channels', { groupConnectionId: id })}
-      describeError={problemMessage} onOpenDemo={openPrototypeDemo} onGoInbox={() => selectSection('inbox')} />
+      describeError={problemMessage} onGoInbox={() => selectSection('inbox')} />
+  } else if (section === 'query') {
+    content = <ConversationQueryPage key={workspaceId} workspace={workspace} describeError={problemMessage} />
   } else if (section === 'workspace') {
     content = <WorkspaceSettingsPage key={`${session?.user?.id}:${workspaceId}`} workspace={workspace}
       userId={session?.user?.id} csrfToken={session?.csrfToken}
@@ -1119,12 +1166,16 @@ function App() {
       </div>
     </>
   }
+  if (settingsSections.has(section)) {
+    content = <GroupedSettings section={section} onSelectSection={selectSection} focusHeading={returningFromRecovery && section === "system"}>{content}</GroupedSettings>
+  }
 
   return (
     <>
       <WorkbenchFrame user={session?.user} workspace={workspace} workspaces={workspaces} section={section}
         overview={overview} onWorkspaceChange={switchWorkspace} onSelectSection={selectSection}
-        onCompose={openComposer} onLogout={logout} onOpenDemo={openPrototypeDemo}>
+        canCreateWorkspaces={Boolean(system?.canCreateWorkspaces)} onCreateWorkspace={createWorkspace}
+        describeError={problemMessage} onCompose={openComposer} onLogout={logout}>
         {authError && <p className="banner" data-tone="danger" role="alert">{authError}</p>}
         {content}
       </WorkbenchFrame>
@@ -1151,4 +1202,22 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+function recoveryRoute() {
+  return /^#recovery\/([0-9a-f-]{36})$/u.exec(window.location.hash)?.[1] || ''
+}
+
+function WorkbenchEntry() {
+  const [route, setRoute] = useState(() => ({ recoveryId: recoveryRoute(), returning: false }))
+  useEffect(() => {
+    function update() {
+      const recoveryId = recoveryRoute()
+      setRoute(previous => ({ recoveryId, returning: Boolean(previous.recoveryId && !recoveryId) }))
+    }
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  return route.recoveryId ? <RecoveryWorkbench key={route.recoveryId} recoveryId={route.recoveryId} />
+    : <App returningFromRecovery={route.returning} />
+}
+
+createRoot(document.getElementById('root')).render(<WorkbenchEntry />)

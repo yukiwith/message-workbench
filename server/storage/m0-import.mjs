@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { chmodSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { createMessageSourceWriter } from '../core/messages.mjs'
 import { createClearedSources } from './cleared-sources.mjs'
 import { openDataDirectory, StartupError } from '../local/directory.mjs'
 import { instanceNeedsSetup } from './initialize.mjs'
 import { assertIntegrity, copyDatabaseSnapshot, inspectMigrations, MaintenanceError, sha256File } from './migrate.mjs'
 import { convertM0Draft, readM0Rows } from './m0-source.mjs'
-import { inWriteTransaction, isStorageEnvironmentError, openSQLite } from './sqlite.mjs'
+import { assertOperationalDatabase } from './restore-isolation.mjs'
+import { inWriteTransaction, isStorageEnvironmentError, openReadOnlySQLite, openSQLite } from './sqlite.mjs'
 
 export class M0ImportInputError extends Error {}
 
@@ -191,19 +191,8 @@ function scanImport(db, readRows, mappings, writer, clearedSources, timestamp) {
   return result
 }
 
-function openReadOnly(path) {
-  const db = new DatabaseSync(path, { readOnly: true })
-  try {
-    db.exec('PRAGMA busy_timeout = 1000; PRAGMA trusted_schema = OFF;')
-    return db
-  } catch (error) {
-    db.close()
-    throw error
-  }
-}
-
 async function copyM0Source(sourcePath, copyPath) {
-  const source = openReadOnly(sourcePath)
+  const source = openReadOnlySQLite(sourcePath)
   try {
     await copyDatabaseSnapshot(source, copyPath)
   } finally {
@@ -241,7 +230,8 @@ export async function importM0(dataDir, { sourcePath, mappingPath, apply = false
   let temporaryDirectory
   let snapshots
   try {
-    db = apply ? openSQLite(target.path) : openReadOnly(target.path)
+    db = apply ? openSQLite(target.path) : openReadOnlySQLite(target.path)
+    if (apply) assertOperationalDatabase(db)
     const { schemaVersion, migrationStatus } = inspectMigrations(db)
     if (migrationStatus === 'uninitialized') throw new StartupError('目标库尚未初始化。请先运行 npm start。', 3)
     if (migrationStatus === 'pending') throw new MaintenanceError('请先运行 npm start 完成目标库升级。')
@@ -252,7 +242,7 @@ export async function importM0(dataDir, { sourcePath, mappingPath, apply = false
     const copyPath = join(temporaryDirectory, 'source.sqlite')
     await copyM0Source(input.sourcePath, copyPath)
     signal?.throwIfAborted()
-    copyDb = openReadOnly(copyPath)
+    copyDb = openReadOnlySQLite(copyPath)
     const readRows = readM0Rows(copyDb)
     const timestamp = Date.now()
     const clearedSources = createClearedSources(db)

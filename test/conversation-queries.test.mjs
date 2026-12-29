@@ -771,6 +771,35 @@ test('正式渠道页按版本保存企微群权限，并由仅有披露权限�
       node.click()
       return true
     }, selector)
+    const selectWorkspace = async workspaceName => {
+      const currentName = await evaluate(() => document.querySelector('.workspace-menu-name')?.textContent.trim())
+      if (currentName === workspaceName) return
+      await click('.workspace-menu-trigger')
+      await waitFor('工作区选项已打开', () => Boolean(document.querySelector('#workspace-options:not([hidden])')))
+      const selected = await evaluate(expectedName => {
+        const option = [...document.querySelectorAll('#workspace-options li button')]
+          .find(button => button.querySelector(':scope > span')?.textContent.trim() === expectedName)
+        if (!option) return false
+        option.click()
+        return true
+      }, workspaceName)
+      assert.equal(selected, true, `工作区菜单包含目标工作区 ${workspaceName}`)
+      await waitFor('切换后的工作区名称已更新', expectedName =>
+        document.querySelector('.workspace-menu-name')?.textContent.trim() === expectedName, workspaceName)
+    }
+    const openChannelConfiguration = async () => {
+      await click('#navigation [data-page="setup"]')
+      await waitFor('配置页签组已打开', () => location.hash === '#config/local')
+      const clicked = await evaluate(() => {
+        const tab = [...document.querySelectorAll('.interface-tabs button')]
+          .find(button => button.textContent.trim() === '渠道连接')
+        if (!tab) return false
+        if (tab.getAttribute('aria-current') !== 'page') tab.click()
+        return true
+      })
+      assert.equal(clicked, true, '配置页签组包含渠道连接')
+      await waitFor('渠道连接页签已打开', () => location.hash === '#config/channels')
+    }
 
     await waitFor('真实登录表单已出现', () => Boolean(document.querySelector('#login-username')))
     await evaluate(credentials => {
@@ -782,18 +811,15 @@ test('正式渠道页按版本保存企微群权限，并由仅有披露权限�
       }
     }, { '#login-username': 'query-owner', '#login-password': password })
     await click('[data-testid="login-submit"]')
-    await waitFor('管理员工作区选择器已出现', () => Boolean(document.querySelector('#workspace-picker')))
-    await evaluate(workspaceId => {
-      const picker = document.querySelector('#workspace-picker')
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(picker, workspaceId)
-      picker.dispatchEvent(new Event('change', { bubbles: true }))
-    }, owner.workspaceId)
-    await waitFor('管理员切换到企微测试工作区', workspaceId => document.querySelector('#workspace-picker')?.value === workspaceId, owner.workspaceId)
-    await click('#navigation [data-page="channels"]')
+    await waitFor('管理员工作区菜单已出现', () => Boolean(document.querySelector('.workspace-menu-trigger')))
+    await selectWorkspace('查询测试工作区 A')
+    assert.equal(await evaluate(() => document.querySelector('.workspace-menu-name')?.textContent.trim()),
+      '查询测试工作区 A', '登录后工作区菜单显示授权工作区')
+    await openChannelConfiguration()
     await click('.channel-card[data-channel="wecom"] .groups-link')
     await waitFor('群聊列表已读取已登记测试群', () => document.querySelector('.groups-table tbody')?.innerText.includes('发布测试群'))
     assert.equal(await evaluate(() => document.querySelector('.groups-table tbody').innerText.includes('发布成员私聊')), false)
-    assert.equal(await evaluate(() => location.hash), `#channels/groups/${registered.id}`)
+    assert.equal(await evaluate(() => location.hash), `#config/channels/groups/${registered.id}`)
 
     const puts = []
     connection.on('Network.requestWillBeSent', ({ request }) => {
@@ -890,7 +916,7 @@ test('正式渠道页按版本保存企微群权限，并由仅有披露权限�
     await connection.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     assert.equal(await evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '群聊页适配窄屏')
     await click('.groups-back')
-    await waitFor('返回渠道连接', () => location.hash === '#channels' && Boolean(document.querySelector('.channel-grid')))
+    await waitFor('返回渠道连接', () => location.hash === '#config/channels' && Boolean(document.querySelector('.channel-grid')))
     await click('.menu-toggle')
     await click('.sidebar .mobile-logout')
     await waitFor('管理员退出后回到登录页', () => Boolean(document.querySelector('#login-username')))
@@ -905,8 +931,8 @@ test('正式渠道页按版本保存企微群权限，并由仅有披露权限�
       }
     }, { '#login-username': 'query-discloser', '#login-password': password })
     await click('[data-testid="login-submit"]')
-    await waitFor('仅有 items:disclose 的成员进入工作台', () => Boolean(document.querySelector('#navigation [data-page="channels"]')))
-    await click('#navigation [data-page="channels"]')
+    await waitFor('仅有 items:disclose 的成员进入工作台', () => Boolean(document.querySelector('.workspace-menu-trigger')))
+    await openChannelConfiguration()
     await click('[data-section="disclosures"]')
     await waitFor('待办数量显示为一项', () => {
       const tab = document.querySelector('[data-section="disclosures"]')

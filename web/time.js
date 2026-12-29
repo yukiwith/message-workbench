@@ -1,3 +1,9 @@
+export const workspaceTimeZones = [
+  ['Asia/Shanghai', '中国标准时间'],
+  ['Asia/Tokyo', '日本标准时间'],
+  ['UTC', '协调世界时'],
+]
+
 import { utcFromCivilTime } from '../shared/time.mjs'
 
 function datePartsAt(epoch, timeZone) {

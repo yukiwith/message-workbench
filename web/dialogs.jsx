@@ -1,25 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { formatDateTime } from './time.js'
 
-const textSamples = [
-  {
-    label: '开发发布待办',
-    text: '发布前请陈工在明天 18:00 前重跑构建，并确认结果',
-  },
-  {
-    label: '个人预约日程',
-    text: '预约已确认，2026 年 12 月 18 日 14:30 到服务大厅办理，预计半小时',
-  },
-  {
-    label: '团队变更通知',
-    text: '发布窗口调整为 12 月 18 日 21:00，请知悉',
-  },
-  {
-    label: '时间含混待复核',
-    text: '下周找一天去办，时间再定',
-  },
-]
-
 const kindLabels = {
   todo: '待办',
   notification: '通知',
@@ -50,23 +31,6 @@ export function useNativeDialog(open, onCancel, contentKey) {
   }
 
   return { dialogRef, cancel, clickBackdrop }
-}
-
-function TextSampleButtons({ onSelect }) {
-  return (
-    <div className="inline demo-samples" aria-label="填入演示文本">
-      {textSamples.map(sample => (
-        <button
-          key={sample.label}
-          className="button secondary compact"
-          type="button"
-          onClick={() => onSelect(sample.text)}
-        >
-          {sample.label}
-        </button>
-      ))}
-    </div>
-  )
 }
 
 function receiptLabel(processingState) {
@@ -283,11 +247,6 @@ export function MessageComposer({
                 data-autofocus="true"
               />
             </label>
-
-            <TextSampleButtons onSelect={text => {
-              setDraft(current => ({ ...current, text }))
-              dialogRef.current?.querySelector('#message-text')?.focus()
-            }} />
 
             {textBytes > 16_384 && <div className="banner" data-tone="danger" role="alert">消息正文超过 16 KiB 限额。</div>}
 

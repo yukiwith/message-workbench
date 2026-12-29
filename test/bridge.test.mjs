@@ -459,6 +459,20 @@ async function clickBrowserButtonText(connection, text) {
   assert.equal(clicked, true, `Chrome 页面按钮可用：${text}`)
 }
 
+async function openChannelConfiguration(connection) {
+  await clickBrowserButtonText(connection, '配置')
+  await waitForBrowserPage(connection, "location.hash === '#config/local'", '本地配置页签组')
+  const clicked = await connection.evaluate(`(() => {
+    const tab = Array.from(document.querySelectorAll('.interface-tabs button'))
+      .find(button => button.textContent.trim() === '渠道连接')
+    if (!tab) return false
+    if (tab.getAttribute('aria-current') !== 'page') tab.click()
+    return true
+  })()`)
+  assert.equal(clicked, true, '配置页签组包含渠道连接')
+  await waitForBrowserPage(connection, "location.hash === '#config/channels'", '渠道连接页签')
+}
+
 async function createWeChatRuntimeDirectory(t, accountId = 'synthetic-wechat-account') {
   const clawDir = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-live-wechat-'))
   const accountDirectory = path.join(clawDir, 'openclaw-weixin', 'accounts')
@@ -781,8 +795,8 @@ test('渠道连接页面核验启用、自动收起提示，并保留撤回历�
   await setBrowserInput(connection, '#login-username', fixture.adminUsername)
   await setBrowserInput(connection, '#login-password', fixture.adminPassword)
   await clickBrowserButtonText(connection, '登录')
-  await waitForBrowserPage(connection, "document.querySelector('#workspace-picker') !== null", '管理员工作区')
-  await clickBrowserButtonText(connection, '渠道连接')
+  await waitForBrowserPage(connection, "document.querySelector('.workspace-menu-trigger') !== null", '管理员工作区菜单')
+  await openChannelConfiguration(connection)
   await waitForBrowserPage(connection,
     "document.querySelector('.channels-page .channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]') !== null",
     '渠道连接列表')
@@ -1058,8 +1072,8 @@ test('企微撤回后新登记自动完成绑定核验，且停用后等待新�
   await setBrowserInput(page, '#login-username', fixture.adminUsername)
   await setBrowserInput(page, '#login-password', fixture.adminPassword)
   await clickBrowserButtonText(page, '登录')
-  await waitForBrowserPage(page, "document.querySelector('#workspace-picker') !== null", '管理员工作区')
-  await clickBrowserButtonText(page, '渠道连接')
+  await waitForBrowserPage(page, "document.querySelector('.workspace-menu-trigger') !== null", '管理员工作区菜单')
+  await openChannelConfiguration(page)
   await waitForBrowserPage(page,
     "document.querySelector('.channel-grid[aria-busy=\"false\"] [data-channel=\"wecom\"]') !== null",
     '企微与个人微信连接卡片')

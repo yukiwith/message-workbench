@@ -344,6 +344,27 @@ async function browserClickButtonText(connection, text) {
   assert.equal(clicked, true, `Chrome 页面按钮可用：${text}`)
 }
 
+async function browserSelectWorkspace(connection, workspaceName) {
+  const nameValue = JSON.stringify(workspaceName)
+  const currentName = await connection.evaluate("document.querySelector('.workspace-menu-name')?.textContent.trim() || ''")
+  if (currentName === workspaceName) return
+  await browserClick(connection, '.workspace-menu-trigger')
+  await waitForBrowserPage(connection,
+    "document.querySelector('#workspace-options')?.hidden === false",
+    '工作区菜单展开')
+  const selected = await connection.evaluate(`(() => {
+    const option = Array.from(document.querySelectorAll('#workspace-options li button'))
+      .find(button => button.querySelector(':scope > span')?.textContent.trim() === ${nameValue})
+    if (!option) return false
+    option.click()
+    return true
+  })()`)
+  assert.equal(selected, true, `工作区菜单可选择：${workspaceName}`)
+  await waitForBrowserPage(connection,
+    `document.querySelector('.workspace-menu-name')?.textContent.trim() === ${nameValue}`,
+    `切换到工作区 ${workspaceName}`)
+}
+
 async function calendarLayoutMetrics(connection) {
   return connection.evaluate(`(() => {
     const bounds = selector => {
@@ -371,20 +392,6 @@ async function calendarLayoutMetrics(connection) {
       dayList: bounds('.day-list'),
     }
   })()`)
-}
-
-function calendarLayoutPosition(metrics) {
-  const position = ({ x, y, width }) => ({ x, y, width })
-  return {
-    viewport: metrics.viewport,
-    layout: position(metrics.layout),
-    layoutColumns: metrics.layoutColumns,
-    calendarPanel: position(metrics.calendarPanel),
-    calendarPadding: metrics.calendarPadding,
-    grid: position(metrics.grid),
-    gridColumns: metrics.gridColumns,
-    dayList: position(metrics.dayList),
-  }
 }
 
 async function setBrowserViewport(connection, width, height) {
@@ -971,11 +978,10 @@ test('Windows npm start 消息提交、幂等、人工复核、事项更新和�
 
     await browserSetValue(connection, '#login-password', accounts[0].password)
     await browserClick(connection, '.auth-submit')
-    await waitForBrowserPage(connection, "document.querySelector('#workspace-picker') !== null", '登录后工作区')
-    await browserSetValue(connection, '#workspace-picker', workspaceB.id)
-    await waitForBrowserPage(connection,
-      `document.querySelector('#workspace-picker')?.value === ${JSON.stringify(workspaceB.id)}`,
-      '切换到指定工作区')
+    await waitForBrowserPage(connection, "document.querySelector('.workspace-menu-trigger') !== null", '登录后工作区菜单')
+    assert.equal(await connection.evaluate("document.querySelector('.guide-trigger') === null"), true,
+      '正式页面不展示场景演示入口')
+    await browserSelectWorkspace(connection, workspaceB.name)
     await browserClickButtonText(connection, '收件箱')
     await waitForBrowserPage(connection, "document.querySelector('section.queue') !== null",
       '指定工作区收件箱加载完成')
@@ -1173,9 +1179,9 @@ test('Windows npm start 消息提交、幂等、人工复核、事项更新和�
     await browserSetValue(connection, '#login-username', accounts[0].username)
     await browserSetValue(connection, '#login-password', accounts[0].password)
     await browserClick(connection, '.auth-submit')
-    await waitForBrowserPage(connection, "document.querySelector('#workspace-picker') !== null", '重启后重新登录')
+    await waitForBrowserPage(connection, "document.querySelector('.workspace-menu-trigger') !== null", '重启后重新登录')
     await waitForBrowserPage(connection,
-      `document.querySelector('#workspace-picker')?.value === ${JSON.stringify(workspaceB.id)}`,
+      `document.querySelector('.workspace-menu-name')?.textContent.trim() === ${JSON.stringify(workspaceB.name)}`,
       '重启后恢复所选工作区')
     await browserClickButtonText(connection, '收件箱')
     await waitForBrowserPage(connection,
@@ -1196,10 +1202,7 @@ test('Windows npm start 消息提交、幂等、人工复核、事项更新和�
     assert.equal(await connection.evaluate(`document.querySelector('.inspector')?.innerText.includes(${JSON.stringify(revisedBrowserAction)})`), true)
     assert.equal(await connection.evaluate("Array.from(document.querySelectorAll('.inspector button')).some(button => button.innerText.trim() === '重新打开')"), true)
 
-    await browserSetValue(connection, '#workspace-picker', workspaceA.id)
-    await waitForBrowserPage(connection,
-      `document.querySelector('#workspace-picker')?.value === ${JSON.stringify(workspaceA.id)}`,
-      '切换到含跨日事项的发布工作区')
+    await browserSelectWorkspace(connection, workspaceA.name)
     await browserClickButtonText(connection, '日历')
     await waitForBrowserPage(connection, "document.querySelector('.calendar-layout[aria-busy=\"false\"]') !== null",
       '正式页面日历加载完成')
@@ -1228,40 +1231,11 @@ test('Windows npm start 消息提交、幂等、人工复核、事项更新和�
     await waitForBrowserPage(connection, 'innerWidth === 1365 && innerHeight === 900',
       '正式日历恢复到宽屏视口')
 
-    await connection.command('Page.navigate', { url: `${baseUrl}/prototype/index.html` })
-    await waitForBrowserPage(connection,
-      "document.querySelector('#workspace-picker') && document.querySelector('#navigation .nav-item')",
-      '已确认 P3 原型打开')
-    await browserSetValue(connection, '#workspace-picker', 'personal')
-    await waitForBrowserPage(connection, "document.querySelector('#workspace-picker')?.value === 'personal'",
-      'P3 原型切换到个人预约工作区')
-    await browserClickButtonText(connection, '日历')
-    await waitForBrowserPage(connection, "document.querySelector('.calendar-layout') !== null",
-      'P3 日历打开')
-    await selectCalendarMonth(connection, '2026-12')
-    for (const day of ['19', '20']) {
-      await browserClick(connection, `.calendar-grid .day[data-value="2026-12-${day}"]`)
-      await waitForBrowserPage(connection,
-        `Array.from(document.querySelectorAll('.day-list .event-card h3')).some(heading => heading.innerText.trim() === '跨日值班交接')`,
-        `P3 日历 ${day} 日显示跨日值班交接`)
-    }
-    const prototypeCalendarMetrics = await calendarLayoutMetrics(connection)
-    assert.ok(prototypeCalendarMetrics, 'P3 日历在目标视口有完整布局')
-    assert.deepEqual(calendarLayoutPosition(prototypeCalendarMetrics), calendarLayoutPosition(formalCalendarMetrics),
-      'P3 与正式日历在 1365×900 视口下的列、宽度和元素位置一致')
-    await setBrowserViewport(connection, 390, 844)
-    await waitForBrowserPage(connection,
-      "document.querySelector('.calendar-layout') && innerWidth === 390 && innerHeight === 844",
-      'P3 日历切换到窄屏视口')
-    for (const day of ['19', '20']) {
-      await browserClick(connection, `.calendar-grid .day[data-value="2026-12-${day}"]`)
-      await waitForBrowserPage(connection,
-        `Array.from(document.querySelectorAll('.day-list .event-card h3')).some(heading => heading.innerText.trim() === '跨日值班交接')`,
-        `P3 窄屏日历 ${day} 日显示跨日值班交接`)
-    }
-    const prototypeNarrowCalendarMetrics = await calendarLayoutMetrics(connection)
-    assert.deepEqual(calendarLayoutPosition(prototypeNarrowCalendarMetrics), calendarLayoutPosition(formalNarrowCalendarMetrics),
-      'P3 与正式日历在 390×844 视口下的列、宽度和元素位置一致')
+    const prototypeResponse = await fetch(`${baseUrl}/prototype/index.html`, { redirect: 'manual' })
+    assert.equal(prototypeResponse.status, 404, '正式页面不再公开原型入口')
+    assert.equal(prototypeResponse.headers.get('location'), null, '原型入口不会重定向到另一份演示页')
+    const prototypeBody = await prototypeResponse.text()
+    assert.doesNotMatch(prototypeBody, /guide-trigger|场景演示|会话试用/u, '404 响应不包含可用演示界面')
   }
 
   const restartedOwner = await login(baseUrl, accounts[1])

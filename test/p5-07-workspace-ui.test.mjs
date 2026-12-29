@@ -254,13 +254,34 @@ async function login(page, baseUrl, account) {
   await page.locator('#login-username').fill(account.username)
   await page.locator('#login-password').fill(account.password)
   await page.locator('.auth-submit').click()
-  await page.locator('#workspace-picker').waitFor({ state: 'visible', timeout: 15_000 })
+  await page.locator('.workspace-menu-trigger').waitFor({ state: 'visible', timeout: 15_000 })
+}
+
+async function selectWorkspace(page, workspaceName) {
+  const currentName = (await page.locator('.workspace-menu-name').innerText()).trim()
+  if (currentName === workspaceName) return
+  await page.locator('.workspace-menu-trigger').click()
+  await page.locator('#workspace-options:not([hidden])').waitFor({ state: 'visible' })
+  const selected = await page.locator('#workspace-options li button').evaluateAll((buttons, expectedName) => {
+    const option = buttons.find(button => button.querySelector(':scope > span')?.textContent.trim() === expectedName)
+    if (!option) return false
+    option.click()
+    return true
+  }, workspaceName)
+  assert.equal(selected, true, `工作区菜单包含目标工作区 ${workspaceName}`)
+  await page.waitForFunction(expectedName => document.querySelector('.workspace-menu-name')?.textContent.trim() === expectedName,
+    workspaceName)
 }
 
 async function openSettings(page) {
-  const identity = page.locator('#identity')
-  if (await identity.count()) await identity.click()
-  await page.getByRole('heading', { level: 1, name: '工作区设置' }).waitFor({ state: 'visible', timeout: 10_000 })
+  const workspaceTab = page.getByRole('button', { name: '工作区设置', exact: true })
+  if (await workspaceTab.count() === 0) {
+    await page.locator('#navigation [data-page="workspace"]').click()
+  } else if (await workspaceTab.getAttribute('aria-current') !== 'page') {
+    await workspaceTab.click()
+  }
+  await page.getByRole('heading', { level: 1, name: '设置', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
+  await page.getByRole('heading', { level: 2, name: '工作区设置', exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
   await page.locator('#upcoming-summary').waitFor({ state: 'visible', timeout: 10_000 })
 }
 
@@ -275,7 +296,7 @@ async function captureLayout(page, viewportName, screenshotDirectory) {
     return {
       viewport: { width: innerWidth, height: innerHeight },
       documentWidth: document.documentElement.scrollWidth,
-      heading: bounds('#page-title'),
+      heading: bounds('#interface-page-title'),
       dataTitle: bounds('#data-title'),
       upcoming: bounds('#upcoming-summary'),
       retention: bounds('#retention-default'),
@@ -341,7 +362,7 @@ test('P5-07 正式工作区设置：B 层级、成员权限、时区、真实导
     for (const context of contexts) await context.close().catch(() => {})
     await browser?.close().catch(() => {})
     await stopOwnedProcessTree(child).catch(() => {})
-    await rm(dataDirectory, { recursive: true, force: true })
+    await rm(dataDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
   child = spawnNpm('npm start', dataDirectory, port)
@@ -357,12 +378,7 @@ test('P5-07 正式工作区设置：B 层级、成员权限、时区、真实导
   contexts.add(adminContext)
   const page = await adminContext.newPage()
   await login(page, baseUrl, adminAccount)
-  const initialWorkspace = await page.locator('#workspace-picker').inputValue()
-  if (initialWorkspace !== fixture.adminWorkspaceId) {
-    await page.locator('#workspace-picker').selectOption(fixture.adminWorkspaceId)
-    await page.waitForFunction(id => document.querySelector('#workspace-picker')?.value === id,
-      fixture.adminWorkspaceId)
-  }
+  await selectWorkspace(page, fixture.adminWorkspaceName)
   await openSettings(page)
 
   const desktop = await captureLayout(page, 'desktop-1365x900', screenshotDirectory)
@@ -591,13 +607,11 @@ test('P5-07 正式工作区设置：B 层级、成员权限、时区、真实导
     return /暂无|0\s*项/u.test(summary)
   }, null, { timeout: 10_000 })
 
-  await page.locator('#workspace-picker').selectOption(fixture.otherWorkspaceId)
-  await page.waitForFunction(id => document.querySelector('#workspace-picker')?.value === id,
-    fixture.otherWorkspaceId, { timeout: 10_000 })
+  await selectWorkspace(page, fixture.otherWorkspaceName)
   await page.locator('#upcoming-summary').click()
   await page.locator('#upcoming-items').getByText(fixture.sampleTitles.other, { exact: true })
     .waitFor({ state: 'visible', timeout: 10_000 })
-  assert.equal(await page.locator('#workspace-picker').inputValue(), fixture.otherWorkspaceId)
+  assert.equal((await page.locator('.workspace-menu-name').innerText()).trim(), fixture.otherWorkspaceName)
   assert.match(await page.locator('#workspace-data-name').innerText(), /隔离工作区/u)
 
   console.log('P5-07 formal UI evidence:', JSON.stringify({

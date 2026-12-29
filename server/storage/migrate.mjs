@@ -56,6 +56,11 @@ export const schemaMigrations = Object.freeze([
     name: 'workspace-data-management',
     sql: readFileSync(new URL('./migrations/010-workspace-data-management.sql', import.meta.url), 'utf8'),
   }),
+  Object.freeze({
+    version: 11,
+    name: 'restore-isolation',
+    sql: readFileSync(new URL('./migrations/011-restore-isolation.sql', import.meta.url), 'utf8'),
+  }),
 ])
 
 export class MaintenanceError extends Error {}
