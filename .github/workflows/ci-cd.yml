@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 20
     env:
       PACKAGE_FILE: message-workbench-windows-x64-${{ github.sha }}-${{ github.run_attempt }}.zip
+      DEPLOY_FILE: message-workbench-deploy-windows-x64-${{ github.sha }}-${{ github.run_attempt }}.zip
 
     steps:
       - name: Check out the pushed commit
@@ -41,13 +42,25 @@ jobs:
       - name: Package the Windows app
         shell: pwsh
         run: |
+          $runtimeFiles = @('package.json', 'package-lock.json', 'index.html', 'vite.config.js', 'server', 'shared', 'web', 'dist')
           $packagePath = Join-Path $env:RUNNER_TEMP $env:PACKAGE_FILE
-          tar.exe -a -cf $packagePath README.md package.json package-lock.json index.html vite.config.js server shared web scripts dist node_modules
+          tar.exe -a -cf $packagePath @runtimeFiles README.md scripts node_modules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $deployPath = Join-Path $env:RUNNER_TEMP $env:DEPLOY_FILE
+          tar.exe -a -cf $deployPath @runtimeFiles
 
       - name: Upload the delivery package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/${{ env.PACKAGE_FILE }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the local deployment package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/${{ env.DEPLOY_FILE }}
           archive: false
           if-no-files-found: error
           retention-days: 14

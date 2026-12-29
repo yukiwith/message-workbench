@@ -29,6 +29,13 @@ async function start() {
   const stopped = once(signal, 'abort')
   const signals = process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM']
   for (const event of signals) process.on(event, stop)
+  const onSupervisorMessage = message => {
+    if (message === 'stop') stop()
+  }
+  if (process.connected) {
+    process.on('message', onSupervisorMessage)
+    process.once('disconnect', stop)
+  }
 
   let db
   let app
@@ -122,6 +129,7 @@ async function start() {
 
     console.log(`本机地址 http://${LOOPBACK}:${port}`)
     console.log(`工作台就绪 · SQLite 结构 v${version} · ${directory.databasePath}`)
+    if (process.connected) process.send('ready', () => {})
     await stopped
   } finally {
     for (const timer of dataTimers) clearInterval(timer)
@@ -135,6 +143,9 @@ async function start() {
       } finally {
         directory.close()
         for (const event of signals) process.off(event, stop)
+        process.off('message', onSupervisorMessage)
+        process.off('disconnect', stop)
+        if (process.connected) process.disconnect()
       }
     }
   }
