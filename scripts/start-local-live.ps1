@@ -1,18 +1,26 @@
 param(
-    [ValidateSet('Workbench', 'Gateway')]
+    [ValidateSet('Workbench', 'Gateway', 'Deploy')]
     [string]$Mode = 'Workbench',
     [switch]$AllowUndatedWeComLive,
-    [switch]$WeComOnly
+    [switch]$WeComOnly,
+    [string]$DeploymentConfig,
+    [switch]$StageOnly
 )
 
 $ErrorActionPreference = 'Stop'
-$workbenchData = if ($env:MESSAGE_WORKBENCH_DATA_DIR) {
+$workbenchData = if ($Mode -eq 'Deploy') {
+    $deployment = Get-Content -LiteralPath $DeploymentConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+    $deployment.dataDir
+} elseif ($env:MESSAGE_WORKBENCH_DATA_DIR) {
     $env:MESSAGE_WORKBENCH_DATA_DIR
 } else {
     Join-Path $env:LOCALAPPDATA 'MessageWorkbench'
 }
 $configDirectory = Join-Path $workbenchData 'config'
-$bridge = Get-Content -LiteralPath (Join-Path $configDirectory 'bridge.json') -Raw | ConvertFrom-Json
+$bridgeConfig = Join-Path $configDirectory 'bridge.json'
+$bridge = if ($Mode -ne 'Deploy' -or (Test-Path -LiteralPath $bridgeConfig -PathType Leaf)) {
+    Get-Content -LiteralPath $bridgeConfig -Raw | ConvertFrom-Json
+}
 $protectedKeys = @{
     WB_BRIDGE_WECOM_SECRET = 'wecom-bridge-key.dpapi'
     WB_BRIDGE_WECHAT_SECRET = 'wechat-bridge-key.dpapi'
@@ -35,7 +43,13 @@ try {
         }
     }
 
-    if ($Mode -eq 'Gateway') {
+    if ($Mode -eq 'Deploy') {
+        $previousEnvironment['NODE_TLS_REJECT_UNAUTHORIZED'] = $env:NODE_TLS_REJECT_UNAUTHORIZED
+        $env:NODE_TLS_REJECT_UNAUTHORIZED = '1'
+        $deploymentArguments = @((Join-Path $PSScriptRoot 'local-deploy.mjs'), $DeploymentConfig)
+        if ($StageOnly) { $deploymentArguments += '--stage-only' }
+        & $deployment.nodePath --use-system-ca @deploymentArguments
+    } elseif ($Mode -eq 'Gateway') {
         $previousEnvironment['WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME'] = $env:WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME
         $env:WB_WECOM_ALLOW_LIVE_WITHOUT_SOURCE_TIME = if ($AllowUndatedWeComLive) { '1' } else { '0' }
         $previousEnvironment['NODE_TLS_REJECT_UNAUTHORIZED'] = $env:NODE_TLS_REJECT_UNAUTHORIZED
