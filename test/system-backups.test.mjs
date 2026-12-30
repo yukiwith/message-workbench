@@ -160,6 +160,15 @@ test('P5-08 system backup owner access, portable round trip and isolated restore
   const snapshotPath = path.join(source.directory.backupsDir, createdSnapshot.id)
   const manifestBeforeRename = readBackupManifest(snapshotPath)
   assert.equal(manifestBeforeRename.name, createdSnapshot.name)
+  const readName = source.db.prepare('SELECT name FROM managed_backup_names WHERE snapshot_id = ?')
+  assert.equal(readName.get(createdSnapshot.id).name, createdSnapshot.name)
+
+  // Simulate a verified snapshot created by a release before the names table.
+  source.db.prepare('DELETE FROM managed_backup_names WHERE snapshot_id = ?').run(createdSnapshot.id)
+  const legacySettings = await request(source.app, 'GET', '/api/v1/system/settings', { session: source.ownerSession })
+  assert.equal(legacySettings.statusCode, 200, legacySettings.body)
+  assert.equal(legacySettings.json().snapshots.find(entry => entry.id === createdSnapshot.id).name, createdSnapshot.name)
+  assert.equal(readName.get(createdSnapshot.id).name, createdSnapshot.name)
 
   const renamed = await request(source.app, 'PATCH', `/api/v1/system/backups/${createdSnapshot.id}`, {
     session: source.ownerSession,
@@ -167,9 +176,13 @@ test('P5-08 system backup owner access, portable round trip and isolated restore
   })
   assert.equal(renamed.statusCode, 200, renamed.body)
   assert.equal(renamed.json().snapshot.id, createdSnapshot.id)
+  const storedName = readName.get(createdSnapshot.id)
+  assert.equal(storedName.name, '改名后仍是同一快照')
   const manifestAfterRename = readBackupManifest(snapshotPath)
-  assert.equal(manifestAfterRename.name, '改名后仍是同一快照')
-  assert.equal(manifestAfterRename.sha256, manifestBeforeRename.sha256)
+  assert.deepEqual(manifestAfterRename, manifestBeforeRename)
+  const refreshed = await request(source.app, 'GET', '/api/v1/system/settings', { session: source.ownerSession })
+  assert.equal(refreshed.statusCode, 200, refreshed.body)
+  assert.equal(refreshed.json().snapshots.find(entry => entry.id === createdSnapshot.id).name, storedName.name)
 
   const download = await request(source.app, 'GET',
     `/api/v1/system/backups/${createdSnapshot.id}/download`, { session: source.ownerSession })

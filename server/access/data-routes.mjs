@@ -76,4 +76,8 @@ export function registerDataRoutes(route) {
   route('GET', `${workspace}/data-retention`, {
     params: workspaceParams,
   }, ({ data }, { user }, request) => data.retentionStatus(user.id, request.params.workspaceId))
+
+  route('GET', `${workspace}/data-operations`, {
+    params: workspaceParams,
+  }, ({ data }, { user }, request) => data.latestOperations(user.id, request.params.workspaceId))
 }

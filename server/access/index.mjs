@@ -12,6 +12,7 @@ import { createConversationService } from './conversations.mjs'
 import { createSessionService } from './sessions.mjs'
 import { createAccessStore } from './store.mjs'
 import { createWorkspaceService } from './workspaces.mjs'
+import { createUserPreferenceService } from './user-preferences.mjs'
 
 export function createAccessServices(db, {
   now = Date.now, bridgeKeys = new Map(), writeWeComCredentials, hasHistoricalBackups,
@@ -42,6 +43,7 @@ export function createAccessServices(db, {
   const disclosures = createDisclosureService(db, { ...dependencies, items, messages, conversations })
   return {
     sessions: createSessionService(db, { now }),
+    userPreferences: createUserPreferenceService(db),
     workspaces,
     data: createDataManagement(db, { ...dependencies, messages, disclosures, hasHistoricalBackups }),
     connections,

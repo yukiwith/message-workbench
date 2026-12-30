@@ -7,6 +7,7 @@ import { localConfig, LOOPBACK, openDataDirectory, StartupError } from './local/
 import { buildLocalWeb, createLocalHttp } from './local/http.mjs'
 import { createSystemInterface } from './local/system-interface.mjs'
 import { createLocalWeComCredentialsWriter } from './local/wecom-config.mjs'
+import { pruneManagedBackupNames } from './storage/managed-backup-names.mjs'
 import { sweepManagedBackups } from './storage/managed-backups.mjs'
 import { MaintenanceError, migrateDatabase } from './storage/migrate.mjs'
 import { assertOperationalDatabase } from './storage/restore-isolation.mjs'
@@ -98,7 +99,10 @@ async function start() {
     } catch (error) {
       throw new MaintenanceError('无法完成启动时的数据留存检查。', { cause: error })
     }
-    const sweepBackups = () => sweepManagedBackups(directory.backupsDir)
+    const sweepBackups = () => {
+      sweepManagedBackups(directory.backupsDir)
+      pruneManagedBackupNames(db, directory.backupsDir)
+    }
     try {
       sweepBackups()
     } catch (error) {

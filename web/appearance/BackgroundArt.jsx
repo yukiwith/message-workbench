@@ -1,5 +1,5 @@
 import React, { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useAppearance } from './preferences.js'
+import { normalizeAppearance } from '../../shared/appearance.mjs'
 import './background-art.css'
 
 const renderers = {
@@ -174,8 +174,8 @@ export function BackgroundArt({ preset, values, scene = 'shell', still = false }
   </div>
 }
 
-export function WorkbenchBackdrop({ userId, section }) {
-  const { preset, parameters } = useAppearance(userId)
+export function WorkbenchBackdrop({ appearance, section }) {
+  const { preset, parameters } = normalizeAppearance(appearance)
   const values = parameters[preset]
   return <div className="workbench-background-canvas" data-preset={preset}
     style={{ '--workbench-art-paper': values.paper }} aria-hidden="true">

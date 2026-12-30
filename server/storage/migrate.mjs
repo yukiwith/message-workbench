@@ -61,6 +61,16 @@ export const schemaMigrations = Object.freeze([
     name: 'restore-isolation',
     sql: readFileSync(new URL('./migrations/011-restore-isolation.sql', import.meta.url), 'utf8'),
   }),
+  Object.freeze({
+    version: 12,
+    name: 'user-preferences',
+    sql: readFileSync(new URL('./migrations/012-user-preferences.sql', import.meta.url), 'utf8'),
+  }),
+  Object.freeze({
+    version: 13,
+    name: 'managed-backup-names',
+    sql: readFileSync(new URL('./migrations/013-managed-backup-names.sql', import.meta.url), 'utf8'),
+  }),
 ])
 
 export class MaintenanceError extends Error {}

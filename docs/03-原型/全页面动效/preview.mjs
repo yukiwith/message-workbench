@@ -40,13 +40,12 @@ function hasBackups(backupsDir) {
   try { return readdirSync(backupsDir).length > 0 } catch (error) { return error.code !== 'ENOENT' }
 }
 
-async function buildPreview(releaseWorkspaceId) {
+async function buildPreview() {
   const result = await build({
     root: previewDirectory,
     configFile: false,
     envDir: false,
     resolve: { dedupe: ['react', 'react-dom'] },
-    define: { __PREVIEW_RELEASE_WORKSPACE__: JSON.stringify(releaseWorkspaceId) },
     base: '/',
     logLevel: 'error',
     build: { write: false, emptyOutDir: false },
@@ -87,7 +86,7 @@ async function start() {
     seeded = seedMotionFixture(database, {
       hasHistoricalBackups: () => hasBackups(directory.backupsDir),
     })
-    const files = await buildPreview(seeded.workspaces.release)
+    const files = await buildPreview()
 
     app = createLocalHttp({
       port,

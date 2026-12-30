@@ -60,7 +60,7 @@ test('v8 状态显示待升级，升到当前版后返回升级前快照和 SHA-
     const currentVersion = schemaMigrations.at(-1).version
     assert.equal(pending.supportedSchemaVersion, currentVersion)
     assert.equal(pending.migrationStatus, 'pending')
-    assert.deepEqual(pending.pendingVersions, [9, 10, 11])
+    assert.deepEqual(pending.pendingVersions, schemaMigrations.slice(8).map(({ version }) => version))
 
     await migrateDatabase(database, { backupsDir })
     const current = await readDatabaseStatus(dataDir)

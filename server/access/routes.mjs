@@ -56,6 +56,15 @@ export function registerAccessRoutes(app, getAccess) {
     return reply.header('Set-Cookie', sessions.logout(session)).code(204).send()
   })
 
+  route('GET', '/account/preferences', {}, ({ userPreferences }, { user }) => userPreferences.get(user.id))
+  route('PATCH', '/account/preferences', {
+    body: object({
+      appearance: { type: 'object' },
+      workspaceId: id,
+      importIfMissing: { type: 'boolean' },
+    }),
+  }, ({ userPreferences }, { user }, request) => userPreferences.patch(user.id, request.body))
+
   route('GET', '/workspaces', { querystring: pageQuery }, ({ workspaces }, { user }, request) => {
     return workspaces.list(user.id, request.query)
   })

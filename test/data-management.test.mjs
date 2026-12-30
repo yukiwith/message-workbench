@@ -228,6 +228,14 @@ test('P5-07 工作区数据管理复认证、导出范围、操作查询和到�
   assert.equal(createdExport.headers.location, pendingOperation.statusUrl)
   assert.equal(createdExport.headers['retry-after'], '2')
 
+  const receiptsPath = `/api/v1/workspaces/${admin.workspaceId}/data-operations`
+  const pendingReceipts = await request(app, 'GET', receiptsPath, { session: managerSecondSession })
+  assert.equal(pendingReceipts.statusCode, 200, pendingReceipts.body)
+  assert.deepEqual(pendingReceipts.json(), { export: pendingOperation, purge: null })
+  const otherReceipts = await request(app, 'GET', receiptsPath, { session: adminSession })
+  assert.equal(otherReceipts.statusCode, 200, otherReceipts.body)
+  assert.deepEqual(otherReceipts.json(), { export: null, purge: null })
+
   const replayedExport = await request(app, 'POST', exportPath, {
     session: managerSession,
     headers: exportHeaders,
@@ -251,6 +259,9 @@ test('P5-07 工作区数据管理复认证、导出范围、操作查询和到�
   assert.equal(completedExport.state, 'succeeded')
   assert.equal(completedExport.result.recordCount, 3)
   assert.ok(completedExport.result.downloadUrl)
+  const completedReceipts = await request(app, 'GET', receiptsPath, { session: managerSecondSession })
+  assert.equal(completedReceipts.statusCode, 200, completedReceipts.body)
+  assert.deepEqual(completedReceipts.json(), { export: completedExport, purge: null })
 
   const deniedDownload = await request(app, 'GET', completedExport.result.downloadUrl, { session: adminSession })
   assertProblem(deniedDownload, 404, 'NOT_FOUND')

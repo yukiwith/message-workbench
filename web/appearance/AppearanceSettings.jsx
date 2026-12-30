@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { WorkbenchSelect } from '../workbench-select.jsx'
 import { BackgroundArt } from './BackgroundArt.jsx'
-import { PRESETS, PRESET_ORDER, defaultsFor, useAppearance, saveAppearance } from './preferences.js'
+import { PRESETS, PRESET_ORDER, defaultsFor, normalizeAppearance } from './preferences.js'
 import './AppearanceSettings.css'
 
 function precisionOf(step) {
@@ -32,11 +32,13 @@ function MotionToggle({ name, label, description, checked, disabled, onChange })
   )
 }
 
-export function AppearanceSettings({ userId }) {
-  const storedAppearance = useAppearance(userId)
+export function AppearanceSettings({ userId, appearance, onSave }) {
+  const storedAppearance = normalizeAppearance(appearance)
   const [draft, setDraft] = useState(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [feedback, setFeedback] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const saveRequestRef = useRef(0)
 
   const working = draft ?? storedAppearance
   const presetId = working.preset
@@ -80,14 +82,23 @@ export function AppearanceSettings({ userId }) {
     setFeedback(null)
   }
 
-  function saveChanges(event) {
+  async function saveChanges(event) {
     event.preventDefault()
+    if (saving) return
+    const requestNumber = ++saveRequestRef.current
+    setSaving(true)
+    setFeedback(null)
     try {
-      saveAppearance(userId, working)
+      await onSave(working)
+      if (saveRequestRef.current !== requestNumber) return
       setDraft(null)
       setFeedback({ tone: 'success', text: '背景已保存。' })
     } catch (error) {
-      setFeedback({ tone: 'danger', text: error?.message || '背景保存失败，请重试。' })
+      if (saveRequestRef.current === requestNumber) {
+        setFeedback({ tone: 'danger', text: error?.message || '背景保存失败，请重试。' })
+      }
+    } finally {
+      if (saveRequestRef.current === requestNumber) setSaving(false)
     }
   }
 
@@ -96,7 +107,7 @@ export function AppearanceSettings({ userId }) {
       <header className="appearance-heading">
         <div>
           <h2 id="appearance-title">外观设置</h2>
-          <p>选择页面背景。偏好按当前账号保存在此浏览器。</p>
+          <p>选择页面背景。偏好按当前账号保存在工作台中。</p>
         </div>
       </header>
 
@@ -152,7 +163,7 @@ export function AppearanceSettings({ userId }) {
                 return (
                   <button key={id} className="appearance-preset-option" type="button"
                     aria-pressed={selected} aria-label={preset.title}
-                    onClick={() => updatePreset(id)} data-testid={`appearance-preset-${id}`}>
+                    onClick={() => updatePreset(id)} disabled={saving} data-testid={`appearance-preset-${id}`}>
                     <span className="appearance-preset-art" aria-hidden="true">
                       <BackgroundArt preset={id} values={defaultsFor(id)} scene="swatch" />
                       <span className="appearance-preset-check" aria-hidden="true">✓</span>
@@ -181,7 +192,7 @@ export function AppearanceSettings({ userId }) {
                   <label className="appearance-control appearance-color-control" key={color.name}>
                     <span>{color.label}</span>
                     <span className="appearance-color-input-wrap">
-                      <input type="color" name={color.name} aria-label={color.label} value={values[color.name]}
+                      <input type="color" name={color.name} aria-label={color.label} value={values[color.name]} disabled={saving}
                         onChange={event => updateParameter(color.name, event.target.value)} />
                       <output>{values[color.name]}</output>
                     </span>
@@ -202,6 +213,7 @@ export function AppearanceSettings({ userId }) {
                         <output aria-hidden="true">{displayRangeValue(value, range)}</output>
                       </span>
                       <input type="range" name={range.name} min={range.min} max={range.max} step={range.step}
+                        disabled={saving}
                         value={value} aria-label={range.label} aria-valuetext={displayRangeValue(value, range)}
                         onChange={event => updateParameter(range.name, Number(event.target.value))} />
                     </label>
@@ -217,7 +229,7 @@ export function AppearanceSettings({ userId }) {
                     <div className="appearance-control appearance-choice-control" key={choice.name}>
                       <label htmlFor={`appearance-choice-${presetId}-${choice.name}`}>{choice.label}</label>
                       <WorkbenchSelect id={`appearance-choice-${presetId}-${choice.name}`} aria-label={choice.label}
-                        className="appearance-select" value={values[choice.name]}
+                        className="appearance-select" value={values[choice.name]} disabled={saving}
                         onChange={event => updateParameter(choice.name, event.target.value)}>
                         {choice.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                       </WorkbenchSelect>
@@ -230,13 +242,13 @@ export function AppearanceSettings({ userId }) {
               <h3 id="appearance-motion-title">动效</h3>
               <div className="appearance-motion-grid">
                 <MotionToggle name="animated" label="启用背景动效" description="关闭后显示静态背景。"
-                  checked={values.animated} onChange={updateParameter} />
+                  checked={values.animated} disabled={saving} onChange={updateParameter} />
                 <MotionToggle name="interactive" label="跟随鼠标" description="移动鼠标时，背景会随指针变化。"
-                  checked={values.interactive} disabled={!values.animated || values.speed === 0} onChange={updateParameter} />
+                  checked={values.interactive} disabled={saving || !values.animated || values.speed === 0} onChange={updateParameter} />
               </div>
             </section>}
 
-            <button className="button secondary appearance-reset" type="button" onClick={resetCurrentPreset}>
+            <button className="button secondary appearance-reset" type="button" onClick={resetCurrentPreset} disabled={saving}>
               恢复默认参数
             </button>
           </div>
@@ -246,8 +258,10 @@ export function AppearanceSettings({ userId }) {
           <div className="appearance-feedback" aria-live="polite" role={feedback?.tone === 'danger' ? 'alert' : 'status'}
             data-tone={feedback?.tone || undefined}>{feedback?.text || ''}</div>
           <div className="appearance-actions">
-            <button className="button quiet" type="button" onClick={cancelChanges}>取消修改</button>
-            <button className="button primary" type="submit" disabled={userId === null || userId === undefined || String(userId).trim() === ''}>保存背景</button>
+            <button className="button quiet" type="button" onClick={cancelChanges} disabled={saving}>取消修改</button>
+            <button className="button primary" type="submit" disabled={saving || userId === null || userId === undefined || String(userId).trim() === ''}>
+              {saving ? '正在保存…' : '保存背景'}
+            </button>
           </div>
         </div>
       </form>

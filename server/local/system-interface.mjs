@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { lstatSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ApiError, forbidden, notFound } from '../access/problem.mjs'
 import { choice, object, pageQuery, params as pathParams, text } from '../access/route-schemas.mjs'
 import { appVersion, backupDatabaseName, backupManifestName, isBackupId, verifyBackup } from '../storage/backup-manifest.mjs'
 import { backupDatabase } from '../storage/database-backup.mjs'
 import { restoreDatabase } from '../storage/database-restore.mjs'
+import { readManagedBackupName, saveManagedBackupName } from '../storage/managed-backup-names.mjs'
 import { MaintenanceError, inspectMigrations, schemaMigrations } from '../storage/migrate.mjs'
 import { backupPackageMediaType, downloadBackupPackage, importBackupPackage } from './backup-package.mjs'
 import { StartupError } from './directory.mjs'
@@ -60,11 +61,12 @@ function backupName(value) {
   return value.trim()
 }
 
-function snapshotSummary(verified) {
+function snapshotSummary(db, verified) {
   const { manifest } = verified
+  const initialName = validName(manifest.name) ? manifest.name.trim() : '本机备份 ' + manifest.snapshotId.slice(9, 17)
   return {
     id: manifest.snapshotId,
-    name: validName(manifest.name) ? manifest.name.trim() : '本机备份 ' + manifest.snapshotId.slice(9, 17),
+    name: readManagedBackupName(db, manifest, initialName),
     createdAt: manifest.createdAt,
     appVersion: manifest.appVersion,
     schemaVersion: manifest.schemaVersion,
@@ -102,7 +104,7 @@ async function listManagedSnapshots(db, dataDirectory) {
   for (const entry of entries) {
     if (!entry.isDirectory() || !isBackupId(entry.name)) continue
     const verified = await readManagedSnapshot(db, directory, entry.name)
-    if (verified) snapshots.push(snapshotSummary(verified))
+    if (verified) snapshots.push(snapshotSummary(db, verified))
   }
   return snapshots.sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id))
 }
@@ -112,19 +114,6 @@ async function findManagedSnapshot(db, dataDirectory, id) {
   const snapshot = directory && await readManagedSnapshot(db, directory, id)
   if (!snapshot) throw notFound()
   return snapshot
-}
-
-function writeBackupName(verified, name) {
-  const manifest = { ...verified.manifest, name }
-  const target = join(verified.path, backupManifestName)
-  const temporary = join(dirname(verified.path), '.manifest-' + randomUUID() + '.tmp')
-  try {
-    writeFileSync(temporary, JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx', mode: 0o600, flush: true })
-    renameSync(temporary, target)
-  } finally {
-    rmSync(temporary, { force: true })
-  }
-  return snapshotSummary({ ...verified, manifest })
 }
 
 function downloadDisposition(snapshot) {
@@ -277,7 +266,7 @@ export function createSystemInterface({ db, directory, now = Date.now } = {}) {
         const outcome = await replayable(request, '备份', name, async () => {
           const saved = await backupDatabase(directory.directory, { name })
           const verified = await verifyBackup(saved.directory)
-          return { snapshot: snapshotSummary(verified) }
+          return { snapshot: snapshotSummary(db, verified) }
         })
         return reply.code(outcome.status).send(outcome.data)
       })
@@ -286,13 +275,14 @@ export function createSystemInterface({ db, directory, now = Date.now } = {}) {
         const name = backupName(request.body.name)
         return withOperation('备份改名', async () => {
           const verified = await findManagedSnapshot(db, directory, request.params.snapshotId)
-          return { snapshot: writeBackupName(verified, name) }
+          saveManagedBackupName(db, verified.manifest, name)
+          return { snapshot: snapshotSummary(db, verified) }
         })
       })
 
       route(app, getAccess, 'GET', '/backups/:snapshotId/download', { params: backupParams }, async (request, reply) => {
         const verified = await findManagedSnapshot(db, directory, request.params.snapshotId)
-        const snapshot = snapshotSummary(verified)
+        const snapshot = snapshotSummary(db, verified)
         const manifest = { ...verified.manifest, name: snapshot.name }
         const { stream, length } = downloadBackupPackage({ ...verified, manifest })
         return reply.type(backupPackageMediaType)
@@ -308,7 +298,7 @@ export function createSystemInterface({ db, directory, now = Date.now } = {}) {
             contentLength: Number(request.headers['content-length']),
             now,
           })
-          return reply.code(alreadyPresent ? 200 : 201).send({ snapshot: snapshotSummary(verified), alreadyPresent })
+          return reply.code(alreadyPresent ? 200 : 201).send({ snapshot: snapshotSummary(db, verified), alreadyPresent })
         })
       })
 
@@ -357,7 +347,7 @@ export function createSystemInterface({ db, directory, now = Date.now } = {}) {
           })
           return {
             snapshotId,
-            snapshotName: snapshotSummary(snapshot).name,
+            snapshotName: snapshotSummary(db, snapshot).name,
             recoveryId: randomUUID(),
             recoveryPath: result.directory,
             restore: publicRestoreResult(result),

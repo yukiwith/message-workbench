@@ -61,7 +61,7 @@ export function GroupedSettings({ section, onSelectSection, focusHeading, childr
 
 export function WorkbenchFrame({ user, workspace, workspaces, section, overview, onWorkspaceChange,
   onSelectSection, canCreateWorkspaces, onCreateWorkspace, describeError, onCompose, onLogout,
-  recoveryHeader, appearanceAccountId, children }) {
+  recoveryHeader, appearance, children }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuToggleRef = useRef(null)
   const username = user?.displayName || user?.username || ''
@@ -121,7 +121,7 @@ export function WorkbenchFrame({ user, workspace, workspaces, section, overview,
       </header>
       {recoveryHeader}
       <div className={`app-shell workbench-floating-shell${recoveryHeader ? ' recovery-shell' : showingSettings ? ' settings-study' : ''}`}>
-        <WorkbenchBackdrop userId={user?.id || appearanceAccountId} section={section} />
+        <WorkbenchBackdrop appearance={appearance} section={section} />
         <aside id="sidebar" className={`sidebar${menuOpen ? ' is-open' : ''}`}>
           <nav id="navigation" aria-label="工作台导航">
             {(recoveryHeader ? recoveryNavigation : navigation).map(group => (

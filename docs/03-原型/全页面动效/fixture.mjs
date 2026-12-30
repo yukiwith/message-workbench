@@ -103,6 +103,8 @@ export function seedMotionFixture(db, { hasHistoricalBackups } = {}) {
   access.workspaces.putMember(owner.userId, owner.workspaceId, member.userId, {
     expectedVersion: null, role: 'member', status: 'active', permissions: [],
   })
+  access.userPreferences.patch(owner.userId, { workspaceId: owner.workspaceId })
+  access.userPreferences.patch(member.userId, { workspaceId: owner.workspaceId })
 
   const personalWorkspace = access.workspaces.create(owner.userId, randomUUID(), { name: '个人工作区' }).view
   const emptyWorkspace = access.workspaces.create(owner.userId, randomUUID(), { name: '空白工作区' }).view

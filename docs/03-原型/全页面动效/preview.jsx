@@ -6,14 +6,6 @@ import './motion.css'
 
 const workbench = document.getElementById('root')
 
-// Start each fresh demonstration on the populated release workspace.
-try {
-  if (localStorage.getItem('message-workbench.motion-preview-seed') !== __PREVIEW_RELEASE_WORKSPACE__) {
-    localStorage.setItem('message-workbench.workspace', __PREVIEW_RELEASE_WORKSPACE__)
-    localStorage.setItem('message-workbench.motion-preview-seed', __PREVIEW_RELEASE_WORKSPACE__)
-  }
-} catch { /* Local preferences are optional. */ }
-
 function useLoginForm() {
   const [form, setForm] = useState(null)
   useEffect(() => {

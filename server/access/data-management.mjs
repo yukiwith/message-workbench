@@ -49,6 +49,11 @@ export function createDataManagement(db, {
       workspace_version, session_hash, confirmation_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const readOperation = db.prepare('SELECT * FROM data_operations WHERE workspace_id = ? AND id = ?')
+  const readLatestOperation = db.prepare(`
+    SELECT * FROM data_operations
+    WHERE workspace_id = ? AND actor_user_id = ? AND membership_version = ? AND type = ?
+    ORDER BY sequence DESC LIMIT 1
+  `)
   const pendingOperation = db.prepare("SELECT * FROM data_operations WHERE state = 'queued' ORDER BY sequence LIMIT 1")
   const setResult = db.prepare("UPDATE data_operations SET state = 'succeeded', result_json = ?, updated_at = ? WHERE id = ?")
   const setFailure = db.prepare('UPDATE data_operations SET state = ?, failure_code = ?, updated_at = ? WHERE id = ?')
@@ -178,6 +183,15 @@ export function createDataManagement(db, {
       const member = dataMember(userId, workspaceId)
       if (!member) throw notFound()
       return operationView(op, userId, member)
+    },
+
+    latestOperations(userId, workspaceId) {
+      const member = requirePermission(userId, workspaceId)
+      function latest(type) {
+        const operation = readLatestOperation.get(workspaceId, userId, member.membership_version, type)
+        return operation ? operationView(operation, userId, member) : null
+      }
+      return { export: latest('data_export'), purge: latest('data_purge') }
     },
 
     download(userId, workspaceId, id) {

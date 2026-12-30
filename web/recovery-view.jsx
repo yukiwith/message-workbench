@@ -13,10 +13,8 @@ const displayError = error => error?.status === 401
     ? '这个隔离副本的查看入口已失效。请返回系统设置重新打开。'
     : error?.detail || '暂时无法读取隔离副本，请重试。'
 
-function preferredWorkspace(workspaces) {
-  let preferred = ''
-  try { preferred = window.localStorage.getItem('message-workbench.workspace') } catch { /* Preference is optional. */ }
-  return workspaces.find(workspace => workspace.id === preferred)?.id || workspaces[0]?.id || ''
+function preferredWorkspace(workspaces, preferences) {
+  return workspaces.find(workspace => workspace.id === preferences?.workspaceId)?.id || workspaces[0]?.id || ''
 }
 
 function useRead(url, retry = 0) {
@@ -63,10 +61,16 @@ export function RecoveryWorkbench({ recoveryId }) {
   useEffect(() => {
     const controller = new AbortController()
     const options = { signal: controller.signal }
-    Promise.all([requestJson(base, options), listAll(base + '/workspaces', options)]).then(([{ data }, workspaces]) => {
+    Promise.all([
+      requestJson(base, options),
+      listAll(base + '/workspaces', options),
+      requestJson('/api/v1/account/preferences', options),
+    ]).then(([{ data }, workspaces, { data: preferences }]) => {
       if (controller.signal.aborted) return
-      setCatalog({ data, workspaces, retry })
-      setWorkspaceId(current => workspaces.some(workspace => workspace.id === current) ? current : preferredWorkspace(workspaces))
+      setCatalog({ data, workspaces, preferences, retry })
+      setWorkspaceId(current => workspaces.some(workspace => workspace.id === current)
+        ? current
+        : preferredWorkspace(workspaces, preferences))
     }).catch(error => {
       if (!controller.signal.aborted) setCatalog({ error: displayError(error), retry })
     })
@@ -164,7 +168,7 @@ export function RecoveryWorkbench({ recoveryId }) {
     </>
   }
 
-  return <WorkbenchFrame appearanceAccountId={current?.data?.user?.id}
+  return <WorkbenchFrame appearance={current?.preferences?.appearance}
     workspace={workspace} workspaces={workspaces} section={section} overview={overview?.data}
     onWorkspaceChange={selectWorkspace} onSelectSection={selectSection} recoveryHeader={mode}>
     {content}

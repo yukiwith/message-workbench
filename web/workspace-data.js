@@ -11,31 +11,6 @@ export function hasPendingDataOperation(entry) {
   return Boolean(entry?.request || entry?.operationId || pendingStates.has(entry?.operation?.state))
 }
 
-function receiptKey(userId, workspaceId, kind) {
-  return `message-workbench.data-operation.${userId}.${workspaceId}.${kind}`
-}
-
-function readReceipts(userId, workspaceId) {
-  const entries = {}
-  if (!userId || !workspaceId) return entries
-  try {
-    for (const kind of Object.keys(endpoints)) {
-      const id = sessionStorage.getItem(receiptKey(userId, workspaceId, kind))
-      if (id) entries[kind] = { operationId: id }
-    }
-  } catch { /* Operations still work when browser storage is unavailable. */ }
-  return entries
-}
-
-function saveReceipt(userId, workspaceId, kind, entry) {
-  if (!userId) return
-  try {
-    const key = receiptKey(userId, workspaceId, kind)
-    if (entry?.operation?.id) sessionStorage.setItem(key, entry.operation.id)
-    else if (!entry) sessionStorage.removeItem(key)
-  } catch { /* Acknowledged operations stay available in memory. */ }
-}
-
 function operationView(data, kind, expectedId) {
   if (typeof data?.id !== 'string' || !data.id || (expectedId && data.id !== expectedId)
       || data.type !== `data_${kind}` || !operationStates.has(data.state)) {
@@ -110,6 +85,31 @@ export function useWorkspaceData({ workspace, userId, csrfToken, operationCache,
     return () => controller.abort()
   }, [workspaceId, csrfToken])
 
+  useEffect(() => {
+    if (!userId || !workspaceId || !canManage) return undefined
+    const controller = new AbortController()
+    const initial = operationCache.get(workspaceId) || {}
+    requestJson(workspacePath(workspaceId, '/data-operations'), { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return
+        const current = operationCache.get(workspaceId) || {}
+        const next = { ...current }
+        for (const kind of Object.keys(endpoints)) {
+          // A request started after this read, or still awaiting acknowledgement, can be retried in this tab.
+          if (current[kind] !== initial[kind] || current[kind]?.request) continue
+          const operation = data[kind] ? operationView(data[kind], kind) : null
+          // A freshly reopened page can resume through the same progress dialog.
+          next[kind] = !operation ? null : current[kind]?.operation?.id === operation.id
+            ? { operation }
+            : { operationId: operation.id }
+        }
+        operationCache.set(workspaceId, next)
+        setEntries(next)
+      })
+      .catch(() => { /* The operation buttons still work and remounting retries the read. */ })
+    return () => controller.abort()
+  }, [userId, workspaceId, canManage, operationCache])
+
   const exportResult = entries.export?.operation?.result
   const exportExpiresAt = Date.parse(exportResult?.expiresAt)
   const exportWarning = entries.export?.warning || (entries.export?.operation?.state === 'succeeded' && (
@@ -124,13 +124,12 @@ export function useWorkspaceData({ workspace, userId, csrfToken, operationCache,
   }, [exportReady, exportExpiresAt])
 
   function currentEntries() {
-    return operationCache.get(workspaceId) || readReceipts(userId, workspaceId)
+    return operationCache.get(workspaceId) || {}
   }
 
   function remember(kind, entry) {
     const next = { ...currentEntries(), [kind]: entry }
     operationCache.set(workspaceId, next)
-    saveReceipt(userId, workspaceId, kind, entry)
     setEntries(next)
   }
 

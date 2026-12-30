@@ -11,6 +11,7 @@ import { LoginPage } from './login.jsx'
 import { RecoveryWorkbench } from './recovery-view.jsx'
 import { ConversationQueryPage, SystemSettingsPage } from './system-panels.jsx'
 import { AppearanceSettings } from './appearance/AppearanceSettings.jsx'
+import { normalizeAppearance, readLegacyAppearance, readLegacyWorkspacePreference } from './appearance/preferences.js'
 import { WorkbenchMotion } from './motion/WorkbenchMotion.jsx'
 import { dateTimeLocalToIso, formatDateTimeLocal } from './time.js'
 import {
@@ -21,7 +22,6 @@ import './prototype.css'
 import './styles.css'
 import './system-interface.css'
 
-const WORKSPACE_PREFERENCE = 'message-workbench.workspace'
 const PAGE_SIZE = 20
 const emptyFilters = { q: '', source: '', state: '' }
 const settingsRoutes = {
@@ -136,11 +136,53 @@ function isValidReceipt(receipt) {
     && typeof receipt.duplicate === 'boolean')
 }
 
+async function loadAccountPreferences(userId, csrfToken, availableWorkspaces) {
+  const { data: stored } = await requestJson('/api/v1/account/preferences')
+  const accessible = new Set(availableWorkspaces.map(workspace => workspace.id))
+  const legacyWorkspaceId = readLegacyWorkspacePreference()
+  const initialWorkspaceId = accessible.has(stored.workspaceId)
+    ? stored.workspaceId
+    : accessible.has(legacyWorkspaceId)
+      ? legacyWorkspaceId
+      : availableWorkspaces[0]?.id || null
+  const legacyAppearance = stored.appearance === null ? readLegacyAppearance(userId) : null
+  let preferences = {
+    appearance: stored.appearance === null ? null : normalizeAppearance(stored.appearance),
+    workspaceId: stored.workspaceId,
+  }
+  let migrationError = null
+  const importedFields = { importIfMissing: true }
+  if (stored.appearance === null && legacyAppearance) importedFields.appearance = legacyAppearance
+  if (stored.workspaceId === null && initialWorkspaceId) importedFields.workspaceId = initialWorkspaceId
+
+  if (Object.keys(importedFields).length > 1) {
+    try {
+      const { data } = await requestJson('/api/v1/account/preferences', {
+        method: 'PATCH', body: importedFields, csrfToken,
+      })
+      preferences = {
+        appearance: data.appearance === null ? null : normalizeAppearance(data.appearance),
+        workspaceId: data.workspaceId,
+      }
+    } catch (error) {
+      migrationError = error
+    }
+  }
+
+  return {
+    userId,
+    appearance: preferences.appearance || legacyAppearance,
+    workspaceId: accessible.has(preferences.workspaceId) ? preferences.workspaceId : initialWorkspaceId,
+    migrationError,
+  }
+}
+
 function App({ returningFromRecovery }) {
   const [authStatus, setAuthStatus] = useState('checking')
   const [session, setSession] = useState(null)
   const [workspaces, setWorkspaces] = useState([])
   const [workspaceId, setWorkspaceId] = useState('')
+  const [accountPreferences, setAccountPreferences] = useState(null)
   const [authError, setAuthError] = useState('')
   const [deleteNotice, setDeleteNotice] = useState(null)
   const [authReload, setAuthReload] = useState(0)
@@ -182,6 +224,12 @@ function App({ returningFromRecovery }) {
   const [actionBusy, setActionBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const scopeRef = useRef({ generation: 0, workspaceId: '' })
+  const sessionGenerationRef = useRef(0)
+  const activeSessionRef = useRef(null)
+  const activeSessionGenerationRef = useRef(0)
+  const workspacePreferenceSequenceRef = useRef(0)
+  const workspacePreferencePendingRef = useRef(0)
+  const workspacePreferenceQueueRef = useRef(Promise.resolve())
   const selectedMessageRef = useRef('')
   const receiptAttemptsRef = useRef(receiptAttempts)
   const extractionAttemptRef = useRef(null)
@@ -257,23 +305,29 @@ function App({ returningFromRecovery }) {
   }, [])
 
   const activateSession = useCallback(async currentSession => {
+    const sessionGeneration = ++sessionGenerationRef.current
     const available = await fetchWorkspaces()
-    let preferred = ''
-    try { preferred = window.localStorage.getItem(WORKSPACE_PREFERENCE) || '' } catch { preferred = '' }
-    const selected = available.find(item => item.id === preferred)?.id || available[0]?.id || ''
+    const preferences = await loadAccountPreferences(currentSession.user.id, currentSession.csrfToken, available)
+    if (sessionGenerationRef.current !== sessionGeneration) return
+    const selected = preferences.workspaceId || ''
     scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: selected }
     dataOperationsRef.current = new Map()
+    activeSessionRef.current = currentSession
+    activeSessionGenerationRef.current = sessionGeneration
+    workspacePreferenceSequenceRef.current = 0
+    workspacePreferencePendingRef.current = 0
+    workspacePreferenceQueueRef.current = Promise.resolve()
     setSession(currentSession)
     setWorkspaces(available)
     setWorkspaceId(selected)
+    setAccountPreferences({ userId: preferences.userId, appearance: preferences.appearance })
     setAuthStatus('signedIn')
-    setAuthError('')
+    setAuthError(preferences.migrationError
+      ? `旧浏览器偏好尚未同步到 SQLite，已保留原设置。下次登录会重试。${problemMessage(preferences.migrationError)}`
+      : '')
     const route = currentWorkbenchRoute()
     clearWorkspaceData(route.section, route)
     writeWorkbenchRoute(route.section, route.groupConnectionId || route.messageId, true)
-    if (selected) {
-      try { window.localStorage.setItem(WORKSPACE_PREFERENCE, selected) } catch { /* UI preference is optional */ }
-    }
   }, [clearWorkspaceData, fetchWorkspaces])
 
   useEffect(() => {
@@ -285,9 +339,12 @@ function App({ returningFromRecovery }) {
     }).catch(error => {
       if (!active) return
       if (error instanceof ApiProblem && error.status === 401) {
+        sessionGenerationRef.current += 1
+        activeSessionRef.current = null
         setSession(null)
         setWorkspaces([])
         setWorkspaceId('')
+        setAccountPreferences(null)
         setAuthStatus('signedOut')
         setAuthError('')
       } else {
@@ -332,9 +389,32 @@ function App({ returningFromRecovery }) {
 
   const reloadSystem = () => setSystemReload(value => value + 1)
 
+  async function saveAppearancePreference(appearance) {
+    const currentSession = session
+    const userId = currentSession?.user?.id
+    const sessionGeneration = activeSessionGenerationRef.current
+    if (!userId || activeSessionRef.current !== currentSession) throw new Error('请重新登录后保存外观设置。')
+    const { data } = await requestJson('/api/v1/account/preferences', {
+      method: 'PATCH', body: { appearance }, csrfToken: currentSession.csrfToken,
+    })
+    if (sessionGenerationRef.current !== sessionGeneration || activeSessionRef.current !== currentSession) {
+      throw new Error('登录账号已切换，请重新检查外观设置。')
+    }
+    const savedAppearance = data.appearance === null ? null : normalizeAppearance(data.appearance)
+    setAccountPreferences(previous => previous?.userId === userId ? {
+      ...previous,
+      appearance: savedAppearance,
+    } : previous)
+    return savedAppearance
+  }
+
   const logout = useCallback(async () => {
     const currentSession = session
     const finishLogout = () => {
+      sessionGenerationRef.current += 1
+      activeSessionRef.current = null
+      workspacePreferenceSequenceRef.current += 1
+      workspacePreferencePendingRef.current = 0
       scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: '' }
       dataOperationsRef.current = new Map()
       clearWorkspaceData()
@@ -342,6 +422,7 @@ function App({ returningFromRecovery }) {
       setSession(null)
       setWorkspaces([])
       setWorkspaceId('')
+      setAccountPreferences(null)
       setAuthStatus('signedOut')
       setAuthError('')
     }
@@ -355,12 +436,42 @@ function App({ returningFromRecovery }) {
   }, [clearWorkspaceData, session])
 
   function switchWorkspace(nextId, nextSection = section === 'board' || settingsSections.has(section) ? section : 'inbox') {
-    if (!nextId || nextId === workspaceId) return
-    scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: nextId }
-    setWorkspaceId(nextId)
-    try { window.localStorage.setItem(WORKSPACE_PREFERENCE, nextId) } catch { /* UI preference is optional */ }
-    clearWorkspaceData(nextSection)
-    writeWorkbenchRoute(nextSection, '', true)
+    const currentSession = session
+    const userId = currentSession?.user?.id
+    const sessionGeneration = activeSessionGenerationRef.current
+    if (!nextId || !userId || activeSessionRef.current !== currentSession) return
+    if (nextId === workspaceId && workspacePreferencePendingRef.current === 0) return
+    const sequence = ++workspacePreferenceSequenceRef.current
+    workspacePreferencePendingRef.current += 1
+
+    const persistWorkspace = async () => {
+      if (sequence !== workspacePreferenceSequenceRef.current
+          || sessionGenerationRef.current !== sessionGeneration
+          || activeSessionRef.current !== currentSession) return
+      const { data } = await requestJson('/api/v1/account/preferences', {
+        method: 'PATCH', body: { workspaceId: nextId }, csrfToken: currentSession.csrfToken,
+      })
+      if (sessionGenerationRef.current !== sessionGeneration || activeSessionRef.current !== currentSession) return
+      if (data.workspaceId !== nextId) throw new Error('工作台没有确认所选工作区。')
+      scopeRef.current = { generation: scopeRef.current.generation + 1, workspaceId: nextId }
+      setWorkspaceId(nextId)
+      clearWorkspaceData(nextSection)
+      writeWorkbenchRoute(nextSection, '', true)
+      setAuthError(message => message.startsWith('工作区偏好保存失败。') ? '' : message)
+    }
+    const queuedSave = workspacePreferenceQueueRef.current.catch(() => {}).then(persistWorkspace)
+    const trackedSave = queuedSave.finally(() => {
+      if (activeSessionGenerationRef.current === sessionGeneration) {
+        workspacePreferencePendingRef.current = Math.max(0, workspacePreferencePendingRef.current - 1)
+      }
+    })
+    workspacePreferenceQueueRef.current = trackedSave.catch(() => {})
+    trackedSave.catch(error => {
+      if (sequence !== workspacePreferenceSequenceRef.current
+          || sessionGenerationRef.current !== sessionGeneration
+          || activeSessionRef.current !== currentSession) return
+      setAuthError(`工作区偏好保存失败。${problemMessage(error)}`)
+    })
   }
 
   async function createWorkspace(body, idempotencyKey) {
@@ -1161,7 +1272,9 @@ function App({ returningFromRecovery }) {
     onSelectSection: selectSection, describeError: problemMessage }
   let content
   if (section === 'appearance') {
-    content = <AppearanceSettings key={session.user.id} userId={session.user.id} />
+    content = <AppearanceSettings key={session.user.id} userId={session.user.id}
+      appearance={accountPreferences?.userId === session.user.id ? accountPreferences.appearance : null}
+      onSave={saveAppearancePreference} />
   } else if (section === 'system') {
     content = <SystemSettingsPage system={system} systemError={systemError} csrfToken={session?.csrfToken}
       reloadSystem={reloadSystem} describeError={problemMessage} />
@@ -1219,6 +1332,7 @@ function App({ returningFromRecovery }) {
   return (
     <>
       <WorkbenchFrame user={session?.user} workspace={workspace} workspaces={workspaces} section={section}
+        appearance={accountPreferences?.userId === session?.user?.id ? accountPreferences.appearance : null}
         overview={overview} onWorkspaceChange={switchWorkspace} onSelectSection={selectSection}
         canCreateWorkspaces={Boolean(system?.canCreateWorkspaces)} onCreateWorkspace={createWorkspace}
         describeError={problemMessage} onCompose={openComposer} onLogout={logout}>

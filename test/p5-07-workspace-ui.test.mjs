@@ -17,6 +17,7 @@ import { hashPassword } from '../server/local/setup.mjs'
 import { initializeInstance } from '../server/storage/initialize.mjs'
 import { migrateDatabase } from '../server/storage/migrate.mjs'
 import { openSQLite } from '../server/storage/sqlite.mjs'
+import { normalizeAppearance } from '../shared/appearance.mjs'
 
 const projectDirectory = path.resolve(import.meta.dirname, '..')
 const execFileAsync = promisify(execFile)
@@ -237,6 +238,7 @@ async function createFixture(directory) {
     const second = addExpiringTodo(access, database, admin.userId, admin.workspaceId, '临期验收事项乙')
     const other = addExpiringTodo(access, database, admin.userId, otherWorkspace.id, '隔离工作区保留事项')
     return {
+      adminUserId: admin.userId,
       adminWorkspaceId: admin.workspaceId,
       adminWorkspaceName: 'P5-07 正式验收工作区',
       otherWorkspaceId: otherWorkspace.id,
@@ -647,4 +649,120 @@ test('P5-07 正式工作区设置：B 层级、成员权限、时区、真实导
     axe: { desktop: desktopAxe, mobile: mobileAxe, member: memberAxe },
     screenshots: screenshotDirectory,
   }))
+})
+
+test('外观和工作区偏好从旧浏览器导入 SQLite，并在服务重启和新浏览器上下文中恢复', {
+  timeout: 120_000,
+  skip: skipReason(),
+}, async t => {
+  const dataDirectory = await mkdtemp(path.join(os.tmpdir(), 'message-workbench-account-preferences-ui-'))
+  const port = await reservePortNumber()
+  const baseUrl = `http://127.0.0.1:${port}`
+  const fixture = await createFixture(dataDirectory)
+  const legacyAppearance = normalizeAppearance({
+    preset: 'aero',
+    parameters: { aero: { primary: '#b5744b', count: 950, placement: 'left', animated: true, interactive: false } },
+  })
+  let child
+  let browser
+  const contexts = new Set()
+
+  t.after(async () => {
+    for (const context of contexts) await context.close().catch(() => {})
+    await browser?.close().catch(() => {})
+    await stopOwnedProcessTree(child).catch(() => {})
+    await rm(dataDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  })
+
+  child = spawnNpm('npm start', dataDirectory, port)
+  await waitForOutput(child, /工作台就绪/u)
+  await waitForReady(baseUrl)
+  browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: true,
+    args: ['--disable-gpu', '--no-first-run', '--no-default-browser-check'],
+  })
+  const legacyContext = await browser.newContext({ viewport: { width: 1365, height: 900 }, reducedMotion: 'reduce' })
+  contexts.add(legacyContext)
+  await legacyContext.addInitScript(({ userId, workspaceId, appearance }) => {
+    localStorage.setItem('message-workbench.workspace', workspaceId)
+    localStorage.setItem(`message-workbench.appearance.v1.${encodeURIComponent(userId)}`, JSON.stringify(appearance))
+  }, {
+    userId: fixture.adminUserId,
+    workspaceId: fixture.adminWorkspaceId,
+    appearance: legacyAppearance,
+  })
+
+  const legacyPage = await legacyContext.newPage()
+  await login(legacyPage, baseUrl, adminAccount)
+  const initialPreferences = await legacyPage.evaluate(async () => {
+    const response = await fetch('/api/v1/account/preferences', { credentials: 'same-origin', cache: 'no-store' })
+    return { status: response.status, body: await response.json() }
+  })
+  assert.equal(initialPreferences.status, 200, JSON.stringify(initialPreferences.body))
+  assert.deepEqual(initialPreferences.body, { appearance: legacyAppearance, workspaceId: fixture.adminWorkspaceId },
+    '首次登录把本浏览器尚存的旧偏好仅导入 SQLite')
+
+  await openSettings(legacyPage)
+  await legacyPage.getByRole('button', { name: '外观设置', exact: true }).click()
+  await legacyPage.getByRole('heading', { level: 2, name: '外观设置', exact: true }).waitFor({ state: 'visible' })
+  await legacyPage.waitForFunction(() => document.querySelector('[data-testid="appearance-preset-aero"]')
+    ?.getAttribute('aria-pressed') === 'true')
+  assert.equal(await legacyPage.getByLabel('碎片数量', { exact: true }).inputValue(), '950', '迁入后高级参数仍完整可用')
+
+  await legacyPage.locator('.appearance-advanced summary').click()
+  await legacyPage.locator('.appearance-color-control input[type="color"]').first().fill('#b96643')
+  await legacyPage.getByRole('button', { name: '保存背景' }).click()
+  const saveFeedback = legacyPage.locator('.appearance-feedback[data-tone]')
+  await saveFeedback.waitFor({ state: 'visible' })
+  assert.equal((await saveFeedback.innerText()).trim(), '背景已保存。')
+  const savedPreferences = await legacyPage.evaluate(async () => {
+    const response = await fetch('/api/v1/account/preferences', { credentials: 'same-origin', cache: 'no-store' })
+    return { status: response.status, body: await response.json() }
+  })
+  assert.equal(savedPreferences.status, 200, JSON.stringify(savedPreferences.body))
+  assert.equal(savedPreferences.body.appearance.preset, 'aero')
+  assert.equal(savedPreferences.body.appearance.parameters.aero.primary, '#b96643')
+  assert.equal(savedPreferences.body.appearance.parameters.aero.count, 950)
+  assert.equal(savedPreferences.body.workspaceId, fixture.adminWorkspaceId)
+
+  await stopOwnedProcessTree(child)
+  child = undefined
+  child = spawnNpm('npm start', dataDirectory, port)
+  await waitForOutput(child, /工作台就绪/u)
+  await waitForReady(baseUrl)
+
+  const cleanContext = await browser.newContext({ viewport: { width: 1365, height: 900 }, reducedMotion: 'reduce' })
+  contexts.add(cleanContext)
+  const cleanPage = await cleanContext.newPage()
+  await login(cleanPage, baseUrl, adminAccount)
+  await openSettings(cleanPage)
+  await cleanPage.getByRole('button', { name: '外观设置', exact: true }).click()
+  await cleanPage.getByRole('heading', { level: 2, name: '外观设置', exact: true }).waitFor({ state: 'visible' })
+  await cleanPage.waitForFunction(() => document.querySelector('[data-testid="appearance-preset-aero"]')
+    ?.getAttribute('aria-pressed') === 'true')
+  assert.equal(await cleanPage.locator('.appearance-color-control input[type="color"]').first().inputValue(),
+    '#b96643', '干净浏览器上下文从 SQLite 恢复外观')
+  assert.equal(await cleanPage.getByLabel('碎片数量', { exact: true }).inputValue(), '950', '重启后恢复已保存的高级参数')
+  assert.equal(await cleanPage.locator('.workbench-background-canvas').getAttribute('data-preset'), 'aero',
+    '正式页面背景由 SQLite 中的偏好驱动')
+  const restoredPreferences = await cleanPage.evaluate(async () => {
+    const response = await fetch('/api/v1/account/preferences', { credentials: 'same-origin', cache: 'no-store' })
+    return response.json()
+  })
+  assert.deepEqual(restoredPreferences, {
+    appearance: normalizeAppearance({
+      ...legacyAppearance,
+      parameters: {
+        ...legacyAppearance.parameters,
+        aero: { ...legacyAppearance.parameters.aero, primary: '#b96643' },
+      },
+    }),
+    workspaceId: fixture.adminWorkspaceId,
+  })
+
+  await legacyContext.close()
+  contexts.delete(legacyContext)
+  await cleanContext.close()
+  contexts.delete(cleanContext)
 })
