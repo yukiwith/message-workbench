@@ -9,7 +9,7 @@ const streamTimeoutMs = 120_000
 const maxEventSize = 32 * 1024
 const topicPattern = /^[a-z\d_-]{32,160}$/iu
 const keyPattern = /^[a-f\d]{64}$/iu
-const secureAgent = new Agent({ keepAlive: true, rejectUnauthorized: true })
+const secureAgent = new Agent({ keepAlive: true, rejectUnauthorized: true, proxyEnv: process.env })
 
 function getTopic(topic, direction) {
   if (typeof topic !== 'string' || !topicPattern.test(topic)) throw new Error('Deployment event topic is invalid.')

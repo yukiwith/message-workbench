@@ -14,6 +14,8 @@ ZIP 内含工作台和已安装的依赖。解压到新目录，在安装了 Nod
 
 `feature/develop` 推送的构建、测试和产物上传通过后，GitHub Actions 自动运行 `Deploy to the local Windows workbench`。本机 Windows 计划任务通过 ntfy 的 HTTPS 长连接接收签名事件，核对对应的 GitHub 构建和分支提交，再校验部署 ZIP、安装锁定依赖并用临时库试启动。工作台沿用原数据目录和端口重启。健康检查通过后，本机回传结果，CD 作业才标记成功。
 
+通过代理访问 ntfy 时，部署任务使用运行账户的 `HTTPS_PROXY` 和 `NO_PROXY` 环境变量。该功能要求 Node.js 24.5 或更高版本。
+
 初次安装前，先用正常启动流程初始化工作台，并让当前 Windows 用户登录 GitHub Credential Manager。在 `%LOCALAPPDATA%\MessageWorkbench-Deploy\events.json` 配置随机 `topic` 和 64 位十六进制签名密钥 `key`。在 GitHub Actions 仓库 Secrets 中保存对应的 `WORKBENCH_CD_TOPIC` 和 `WORKBENCH_CD_KEY`。
 
 ```powershell
